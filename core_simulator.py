@@ -85,7 +85,7 @@ class Simulator:
             self.frame_data.curr_candle = None
             # TODO: reset indicators and traders
 
-    def setup_simulator(self, data_file, start_time, stop_time, interval, use_ticks, tick_data_file=None):
+    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, tick_data_file=None):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -101,7 +101,7 @@ class Simulator:
                 print('[Simulator] Interval parameter must be a positive number')
             elif use_ticks and tick_data_file is None:
                 print('[Simulator] Missing tick data')
-            elif not exists(tick_data_file):
+            elif use_ticks and not exists(tick_data_file):
                 print('[Simulator] Cannot find tick data file: %s' % tick_data_file)
             else:
                 self._load_data(data_file)
@@ -122,6 +122,7 @@ class Simulator:
 
                 self.indicator_handler.set_init_frame(self.frame_data.core_data_idx)
                 self.trader_handler.set_init_frame(self.frame_data.core_data_idx)
+                self.trader_handler.set_start_balance(start_balance)
                 self._draw_init_frame()
                     
 

@@ -48,7 +48,8 @@ class Order:
 
     @property
     def profit(self):
-        return (self.close_price - self.open_price) * self.amount
+        direction = -1 if self.type in (OrderType.SELL, OrderType.SELL_LIMIT, OrderType.SELL_STOP) else 1
+        return direction * (self.close_price - self.open_price) * self.amount
 
     def __lt__(self, other):
         if other.status == OrderStatus.ACTIVE:

@@ -45,7 +45,7 @@ class IndicatorHandler:
         depedency_indicators = []
         for dependency_name, dependency in indicator_def.dependencies.items():
             # TODO: try catch in case dependency is missing required fields
-            dependency_indicator = self.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'], self.data_idx)
+            dependency_indicator = self.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'])
             depedency_indicators.append( dependency_indicator )
 
         indicator = indicator_def.indicator_class(indicator_name, indicator_parameters)
