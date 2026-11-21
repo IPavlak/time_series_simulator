@@ -52,6 +52,7 @@ def testRun(start_vis, stop_vis):
 class Communicate(QtCore.QObject):
     update_vis_signal = QtCore.pyqtSignal(threading.Event, FrameData)
     init_frame_signal = QtCore.pyqtSignal(FrameData)
+    reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
     # add_plot_signal = QtCore.pyqtSignal(object, object)  # data_source, vis_params
 
 ''' End Class '''
@@ -82,6 +83,7 @@ if __name__ == '__main__':
     comm = Communicate()
     comm.update_vis_signal.connect(vis.update_frame)
     comm.init_frame_signal.connect(vis.set_init_frame)
+    comm.reset_frame_signal.connect(vis.set_init_frame, QtCore.Qt.QueuedConnection)
     # comm.add_plot_signal.connect(vis.add_plot)
 
     ### Simulator
@@ -91,6 +93,7 @@ if __name__ == '__main__':
     ui = UI(sim, vis)
     comm.update_vis_signal.connect(ui.update_balance_vis)
     comm.init_frame_signal.connect(ui.balance_widget.set_init_frame)
+    comm.reset_frame_signal.connect(ui.balance_widget.set_init_frame, QtCore.Qt.QueuedConnection)
 
     runSim()
 

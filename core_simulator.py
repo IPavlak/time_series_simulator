@@ -20,6 +20,7 @@ class Simulator:
         self.control_event = threading.Event()
         self.frame_vis_event = threading.Event()
         self.frame_vis_event.set()
+        self.lock = threading.Lock() # guards frame_data between the sim thread and UI-thread stop()
 
         self.data = dm.data
         self.tick_data = dm.tick_data
@@ -49,8 +50,12 @@ class Simulator:
             self.control_event.set()
 
     def stop(self):
-        self.control_event.clear()
-        self.reset()
+        # lock waits for an in-flight frame, so it can't be drawn over the reset
+        with self.lock:
+            self.control_event.clear()
+            if self.is_input_valid:
+                self.reset()
+                self.comm.reset_frame_signal.emit(deepcopy(self.frame_data))
 
     def pause(self):
         self.control_event.clear()
@@ -73,9 +78,10 @@ class Simulator:
         if self.running:
             print('[Simulator] Cannot reset simulator while running')
         else:
-            self.frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time)
+            self.frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time, op='GREATER_OR_EQUAL')
             if self.use_ticks:
                 self.tick_data_idx = get_idx_from_time(self.tick_data, self.start_time)
+            self.frame_data.time = self.start_time
             self.frame_data.curr_candle = None
             # TODO: reset indicators and traders
 
@@ -162,20 +168,28 @@ class Simulator:
 
             start_time = time()
 
-            self._update_frame_data()
+            self.frame_vis_event.wait() # wait for previous frame outside the lock - UI thread may need the lock in stop()
+            with self.lock:
+                if not self.running: # paused/stopped while waiting
+                    continue
 
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
+                self._update_frame_data()
 
-            # draw frame
-            self._draw_frame()
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+
+                # draw frame
+                self._draw_frame()
 
             # print("loop time", time()-start_time)
             sleep( max(0.0, self.interval-(time()-start_time) ) )
 
             if self.frame_data.core_data_idx+1 >= self.data.shape[0] or self.data.Date[self.frame_data.core_data_idx+1] >= self.stop_time:
                 if not self.use_ticks or (self.tick_data_idx+1 >= self.tick_data.shape[0] or self.tick_data.Date[self.tick_data_idx+1] >= self.stop_time):
-                    self.stop()
+                    # rewind so Play starts over, but keep the last frame on screen
+                    with self.lock:
+                        self.control_event.clear()
+                        self.reset()
 
     def _draw_frame(self):
         self.frame_vis_event.wait()
