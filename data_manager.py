@@ -1,4 +1,39 @@
+import os
+from enum import Enum
 import pandas as pd
+
+
+class Timeframe(Enum):
+    ''' Bar timeframe, value is pandas resample rule used to build it from M1 bars '''
+    M1 = '1min'
+    M5 = '5min'
+    M15 = '15min'
+    M30 = '30min'
+    H1 = '1h'
+    H4 = '4h'
+    D1 = '1D'
+    W1 = 'W-SUN' # weeks start on Sunday, same as MT4
+
+
+def read_csv_cached(file: str) -> pd.DataFrame:
+    '''
+    Parsing a big CSV is slow (M1 EURUSD ~6s), so a pickled copy is kept next to it (EURUSD1.csv -> EURUSD1.pkl)
+    and used while it is newer than the CSV. Delete the .pkl any time, it is rebuilt on next load.
+    '''
+    cache = os.path.splitext(file)[0] + '.pkl'
+    if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(file):
+        return pd.read_pickle(cache)
+    data = pd.read_csv(file, index_col=0, parse_dates=True)
+    data.to_pickle(cache + '.tmp')
+    os.replace(cache + '.tmp', cache) # a half-written cache never gets used if writing is interrupted
+    return data
+
+def resample(data: pd.DataFrame, timeframe: Timeframe) -> pd.DataFrame:
+    ''' Build bigger bars from smaller ones, bars are labeled by their open time (same as MT4) '''
+    agg = {'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last', 'Volume': 'sum'}
+    return data.resample(timeframe.value, closed='left', label='left').agg(agg) \
+               .dropna(subset=['Open']) # drop empty bars - weekends, holidays
+
 
 '''
 This class takes care of data menagement, it also serves as a wrapper around a library used for data processing.
@@ -8,13 +43,18 @@ class DataManager:
     def __init__(self, data=None):
         self.data = data
         self.data_file = ""
+        self.timeframe = None
 
-    def load_data(self, file: str, index_col=0) -> None:
-        if (self.data_file != file):
-            self.data = pd.read_csv(file, index_col=index_col, parse_dates=True)
-            self.data_file = file
+    def load_data(self, file: str, timeframe: Timeframe = Timeframe.M1) -> None:
+        ''' file should hold M1 bars, bars of given timeframe are built from them (M1 uses them as they are) '''
+        if (self.data_file, self.timeframe) != (file, timeframe):
+            data = read_csv_cached(file)
+            if timeframe != Timeframe.M1:
+                data = resample(data, timeframe)
             # use plain integer index => in order to remove time gaps and easier plot of indicators
-            self.data = self.data.reset_index(drop=False)
+            self.data = data.reset_index(drop=False)
+            self.data_file = file
+            self.timeframe = timeframe
 
     '''
     Dereference operator - []

@@ -18,8 +18,8 @@ from core_simulator import *
 
 # Data
 
-data_file = 'data/EURUSD/EURUSD60.csv'
-tick_data_file = 'data/EURUSD/EURUSD1.csv'
+data_file = 'data/EURUSD/EURUSD1.csv' # M1 - all other timeframes are built from it
+timeframe = Timeframe.H1
 
 ########################################
 
@@ -61,7 +61,7 @@ class Communicate(QtCore.QObject):
 def runSim():
     start_time = pd.Timestamp('2019-1-3 00:00')
     stop_time = pd.Timestamp('2019-1-6 00:00')
-    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, tick_data_file=tick_data_file)
+    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, timeframe=timeframe)
     sim.add_indicator(indicator_name='indicator_ex1', indicator='indicators/indicator_example1.py')
     sim.add_trader(trader_name='trader_ex1', trader='traders/trader_example1.py')
     # sim.start()

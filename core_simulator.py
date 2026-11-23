@@ -5,6 +5,7 @@ from math import copysign
 from os.path import exists
 
 import data_manager as dm
+from data_manager import Timeframe
 from indicator_handler import IndicatorHandler
 from trader_handler import TraderHandler
 from visualizations import Visualization
@@ -85,7 +86,7 @@ class Simulator:
             self.frame_data.curr_candle = None
             # TODO: reset indicators and traders
 
-    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, tick_data_file=None):
+    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -99,18 +100,16 @@ class Simulator:
                 print('[Simulator] Start or stop time is invalid')
             elif interval < 0:
                 print('[Simulator] Interval parameter must be a positive number')
-            elif use_ticks and tick_data_file is None:
-                print('[Simulator] Missing tick data')
-            elif use_ticks and not exists(tick_data_file):
-                print('[Simulator] Cannot find tick data file: %s' % tick_data_file)
+            elif use_ticks and timeframe == Timeframe.M1:
+                print('[Simulator] Ticks are only available for timeframes larger than M1 bars')
             else:
-                self._load_data(data_file)
+                self._load_data(data_file, timeframe)
                 self._set_start_time(start_time)
                 self._set_stop_time(stop_time)
                 self._set_interval(interval)
                 self.use_ticks = use_ticks
                 if self.use_ticks:
-                    self._load_tick_data(tick_data_file)
+                    self._load_tick_data(data_file)
                     self.tick_data_idx = get_idx_from_time(self.tick_data, self.start_time)
 
                 self.frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time, op='GREATER_OR_EQUAL')
@@ -132,8 +131,8 @@ class Simulator:
     def _load_tick_data(self, data_file):
         self.tick_data.load_data(data_file)
     
-    def _load_data(self, data_file):
-        self.data.load_data(data_file)
+    def _load_data(self, data_file, timeframe: Timeframe = Timeframe.M1):
+        self.data.load_data(data_file, timeframe)
 
     def _set_start_time(self, time):
         ''' Time should have format yyyy-m[m]-d[d] hh:MM  - or pandas value '''
