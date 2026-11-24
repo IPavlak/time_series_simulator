@@ -13,18 +13,6 @@ class FrameData:
     '''
     reset = True
 
-class Candle:
-    def __init__(self, Date, Open, High, Low, Close):
-        self.Date = Date
-        self.Open = Open
-        self.High = High
-        self.Low = Low
-        self.Close = Close
-
-    def __getitem__(self, key): # candle['Close'], same as data rows
-        return getattr(self, key)
-
-
 def import_module(module: str):
     from os.path import abspath
 

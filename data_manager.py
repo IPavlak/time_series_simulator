@@ -3,8 +3,6 @@ from enum import Enum
 import numpy as np
 import pandas as pd
 
-from utils import Candle
-
 
 class Timeframe(Enum):
     ''' Bar timeframe, value is pandas resample rule used to build it from M1 bars '''
@@ -48,6 +46,16 @@ def _read_only(values):
         a.flags.writeable = False
         a = a.base
     return values
+
+
+class Candle:
+    def __init__(self, Date, Open, High, Low, Close, Volume=None):
+        self.Date = Date
+        self.Open = Open
+        self.High = High
+        self.Low = Low
+        self.Close = Close
+        self.Volume = Volume
 
 
 class Row:
