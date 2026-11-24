@@ -83,17 +83,7 @@ class SystemIndicator(DataSourceInteraface):
 
     def get_data(self, time, n=1): # -> np.ndarray:
         ''' Overloaded interface function for getting indicator ouput data '''
-        last_time = self.data.Date[self.data_idx]
-        step = 0
-        if last_time < time: step = 1
-        elif last_time > time: step = -1
-        data_idx = self.data_idx + step
-
-        while (step > 0 and self.data.Date[data_idx] <= time) or \
-              (step < 0 and self.data.Date[data_idx] >= time):
-            data_idx += step
-        data_idx -= step
-
+        data_idx = self.data.get_idx(time, 'LESS_OR_EQUAL')
         return self.output[data_idx-n+1 : data_idx+1]
 
 

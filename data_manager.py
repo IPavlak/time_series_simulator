@@ -1,6 +1,9 @@
 import os
 from enum import Enum
+import numpy as np
 import pandas as pd
+
+from utils import Candle
 
 
 class Timeframe(Enum):
@@ -35,15 +38,100 @@ def resample(data: pd.DataFrame, timeframe: Timeframe) -> pd.DataFrame:
                .dropna(subset=['Open']) # drop empty bars - weekends, holidays
 
 
+def _as_slice(rows: range) -> slice:
+    return slice(rows.start, rows.stop if rows.stop >= 0 else None, rows.step) # stop -1 of a reversed range means "through row 0"
+
+def _read_only(values):
+    ''' Make array and the memory it views (pandas column block) read-only, so writing to it raises ValueError '''
+    a = values
+    while isinstance(a, np.ndarray):
+        a.flags.writeable = False
+        a = a.base
+    return values
+
+
+class Row:
+    '''
+    One row of a DataFrame - row.Close or row['Close'].
+    Values are read straight from numpy arrays, building a pandas row for that is ~60x slower.
+    Anything that is not a column falls back to the pandas row.
+    '''
+    __slots__ = ('_dm', '_idx')
+
+    def __init__(self, dm, idx):
+        self._dm, self._idx = dm, idx
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+        values = self._dm._arrays.get(name) # _dm is always a root
+        if values is None:
+            return getattr(self._dm.data.iloc[self._idx], name)
+        value = values[self._idx]
+        return pd.Timestamp(value) if values.dtype.kind == 'M' else value
+
+    def __getitem__(self, key):
+        return self.__getattr__(key) if isinstance(key, str) else self._dm.data.iloc[self._idx][key]
+
+    def __repr__(self):
+        return repr(self._dm.data.iloc[self._idx])
+
+
 '''
 This class takes care of data menagement, it also serves as a wrapper around a library used for data processing.
 Only this class is dependant on data structure and framework used to process data
+
+Hot paths - row by position (data[0]), slicing (data[0:n]), reverse() and columns (data.Close) - don't build new pandas
+objects: slices and reverse() are views (a range of rows of the DataManager that owns the data), turned into a DataFrame
+only when some other pandas functionality is used on them. That DataFrame shares the rows with the owner, nothing is copied.
+Data is read-only, writing to it raises ValueError - make a copy (data.data.copy()) to get data that can be changed.
 '''
 class DataManager:
     def __init__(self, data=None):
-        self.data = data
+        self._data = None       # pandas object, None for a view that wasn't turned into a DataFrame yet
+        self._root = self       # view: DataManager owning the rows, otherwise self
+        self._rows = None       # view: range of root row positions
+        self._arrays = {}       # numpy array of each column, only a root's are used
         self.data_file = ""
         self.timeframe = None
+        self._cache = {}        # column Series, valid while data is self._cache_of
+        self._cache_of = None
+        self.data = data
+
+    @property
+    def data(self):
+        if self._data is None and self._root is not self:
+            frame = self._root.data.iloc[_as_slice(self._rows)] # shares (read-only) memory with root, no copy
+            frame.index = pd.RangeIndex(len(frame)) # label == position, reset_index would copy all the rows
+            self._data = frame
+        return self._data
+
+    @data.setter
+    def data(self, value):
+        self._data, self._root, self._rows = value, self, None
+        # numpy array of each column, built here once so hot paths can assume they exist - cheap, .values doesn't copy.
+        # Only a root's arrays are used, views read rows through their root.
+        # Data is read-only - views share its memory, so a write through any of them would change it for everyone.
+        self._arrays = {c: _read_only(value[c].values) for c in value.columns} if isinstance(value, pd.DataFrame) else {}
+
+    def _positions(self) -> range:
+        return self._rows if self._rows is not None else range(len(self._data))
+
+    def _view(self, rows: range):
+        view = DataManager()
+        view._root, view._rows = self._root, rows
+        return view
+
+    def _cached(self, key, make):
+        ''' pandas re-creates column objects on every access, so they are kept until data changes '''
+        if self._cache_of is self._data and key in self._cache: # fast path
+            return self._cache[key]
+        data = self.data
+        if self._cache_of is not data:
+            self._cache, self._cache_of = {}, data
+        if key not in self._cache:
+            self._cache[key] = make()
+        return self._cache[key]
 
     def load_data(self, file: str, timeframe: Timeframe = Timeframe.M1) -> None:
         ''' file should hold M1 bars, bars of given timeframe are built from them (M1 uses them as they are) '''
@@ -56,27 +144,65 @@ class DataManager:
             self.data_file = file
             self.timeframe = timeframe
 
+    def _array(self, column: str) -> np.ndarray:
+        return self._root._arrays[column]
+
+    def get_idx(self, time, op='EQUAL') -> int:
+        '''
+        Root row index for given time (binary search, data must be sorted by time as loaded), also when called on a view:
+            EQUAL            - row with exactly that time
+            GREATER_OR_EQUAL - first row at or after time
+            LESS_OR_EQUAL    - last row at or before time, i.e. the bar containing time
+        Raises IndexError if there is no such row.
+        '''
+        dates = self._array('Date')
+        t = pd.Timestamp(time).to_datetime64()
+        if op == 'EQUAL' or op == 'GREATER_OR_EQUAL':
+            idx = int(np.searchsorted(dates, t, 'left'))
+            found = idx < len(dates) and (op == 'GREATER_OR_EQUAL' or dates[idx] == t)
+        elif op == 'LESS_OR_EQUAL':
+            idx = int(np.searchsorted(dates, t, 'right')) - 1
+            found = idx >= 0
+        else:
+            raise ValueError("op must be one of: 'EQUAL', 'GREATER_OR_EQUAL', 'LESS_OR_EQUAL'")
+        if not found:
+            raise IndexError('[DataManager] No row %s %s' % (op, time))
+        return idx
+
+    def get_candle(self, start_idx: int, end_idx: int) -> Candle:
+        ''' One candle made of root rows start_idx..end_idx (both included), dated by the last row '''
+        return Candle(pd.Timestamp(self._array('Date')[end_idx]),
+                      self._array('Open')[start_idx],
+                      self._array('High')[start_idx:end_idx+1].max(),
+                      self._array('Low')[start_idx:end_idx+1].min(),
+                      self._array('Close')[end_idx])
+
     '''
     Dereference operator - []
     When dereferencing a single data point or data frame, it passes down real data implementation from library,
     since it should be used as normal int, float, datetime or some other data type
     '''
     def __getitem__(self, item):
-        if type(item) == int and type(self.data) != pd.DataFrame:
-            return self.data[item]
-        elif type(item) == int and type(self.data) == pd.DataFrame:
-            return self.data.iloc[item]
-        else:
-            return DataManager(self.data[item])
+        if not isinstance(self._root._data, pd.DataFrame):
+            return self.data[item] if type(item) == int else DataManager(self.data[item])
+        if isinstance(item, (int, np.integer)):
+            return Row(self._root, self._positions()[item])
+        if isinstance(item, slice):
+            return self._view(self._positions()[item])
+        return DataManager(self.data[item])
 
     '''
     Property operator - .
     '''
     def __getattr__(self, key):
-        if key == 'index':
-            return self.data.__getattr__(key).values
-        else:
-            return self.data.__getattr__(key)
+        if key.startswith('_'):
+            raise AttributeError(key)
+        if self._cache_of is self._data and key in self._cache: # column Series already cached
+            return self._cache[key]
+        data = self.data
+        if isinstance(data, pd.DataFrame) and key in data.columns:
+            return self._cached(key, lambda: data[key])
+        return getattr(data, key)
 
     '''
     Operators
@@ -95,15 +221,22 @@ class DataManager:
         return self.data != other
 
     def __len__(self):
-        return self.data.shape[0]
+        return len(self._positions()) if isinstance(self._root._data, pd.DataFrame) else len(self.data)
 
     def reverse(self):
-        self.data = self.data[::-1]
-        self.data.reset_index(inplace=True, drop=True)
+        if not isinstance(self._root._data, pd.DataFrame):
+            data = self.data.iloc[::-1] # shares memory, no copy
+            data.index = pd.RangeIndex(len(data)) # label == position, reset_index would copy
+            self.data = data
+            return
+        rows = self._positions()[::-1]
+        if self._root is self:
+            self._root = DataManager(self._data) # this object becomes a view, data is owned by a new root
+        self._rows, self._data = rows, None
 
 '''
 This class is used as interface to access data in user code
-It is a wrapper around pandas DataFrame, current candle is a DataFrame with a single entry
+It is a wrapper around DataManager, current candle (a Candle) is at index 0
 '''
 class DataView:
     def __init__(self, dataframe, current_candle = None):
@@ -113,11 +246,11 @@ class DataView:
     def __getitem__(self, item):
         if type(item) == int:
             if self.current_candle is None:
-                return self.dataframe.iloc[item]    
+                return self.dataframe[item]
             elif item == 0:
                 return self.current_candle
             else:
-                return self.dataframe.iloc[item-1]
+                return self.dataframe[item-1]
         elif type(item) == slice:
             if self.current_candle is None:
                 return DataView(self.dataframe[item])

@@ -84,7 +84,7 @@ class TraderOrderDataSourceWrapper(DataSourceInteraface):
 
             if order.status == OrderStatus.PENDING:
 
-                data_idx = get_idx_from_time_and_hint(time, self.data, self.trader.data_idx)
+                data_idx = self.data.get_idx(time, 'LESS_OR_EQUAL')
                 for idx in range(data_idx-n+1, data_idx+1):
                     output[idx, orders_num] = order.open_price
             else:
@@ -92,12 +92,9 @@ class TraderOrderDataSourceWrapper(DataSourceInteraface):
                 close_price = self.trader.current_price if order.status == OrderStatus.ACTIVE else order.close_price
                 close_time = self.trader.current_time if order.status == OrderStatus.ACTIVE else order.close_time
                 
-                data_idx = get_idx_from_time_and_hint(time, self.data, self.trader.data_idx)
-                time_unit = pd.Timedelta(self.data.Date[data_idx] - self.data.Date[data_idx-1]).total_seconds()
-                open_idx = self.trader.data_idx - int(pd.Timedelta(self.data.Date[data_idx] - order.open_time).total_seconds() / time_unit) # best guess
-                open_idx = get_idx_from_time_and_hint(order.open_time, self.data, open_idx)
-                close_idx = self.trader.data_idx - int(pd.Timedelta(self.data.Date[data_idx] - close_time).total_seconds() / time_unit) # best guess
-                close_idx = get_idx_from_time_and_hint(close_time, self.data, close_idx)
+                data_idx = self.data.get_idx(time, 'LESS_OR_EQUAL')
+                open_idx = self.data.get_idx(order.open_time, 'LESS_OR_EQUAL')
+                close_idx = self.data.get_idx(close_time, 'LESS_OR_EQUAL')
                 N = max(1, close_idx - open_idx)
 
                 if data_idx - close_idx > n:
