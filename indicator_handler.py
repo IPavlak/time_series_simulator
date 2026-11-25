@@ -45,7 +45,7 @@ class IndicatorHandler:
         depedency_indicators = []
         for dependency_name, dependency in indicator_def.dependencies.items():
             # TODO: try catch in case dependency is missing required fields
-            dependency_indicator = self.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'], self.data_idx)
+            dependency_indicator = self.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'])
             depedency_indicators.append( dependency_indicator )
 
         indicator = indicator_def.indicator_class(indicator_name, indicator_parameters)
@@ -59,17 +59,11 @@ class IndicatorHandler:
     def update(self, framedata):
         self.data_idx = framedata.core_data_idx
         input_data = self.data[0:self.data_idx+1]
-        input_data.reverse() # resets index
+        input_data.reverse()
 
-        # TODO: BENCHMARK
         if framedata.curr_candle is not None:
-            current_candle = pd.DataFrame({'Date':  framedata.curr_candle.Date,
-                                           'Open':  framedata.curr_candle.Open,
-                                           'High':  framedata.curr_candle.High,
-                                           'Low':   framedata.curr_candle.Low,
-                                           'Close': framedata.curr_candle.Close},  index=[0])
             # add current candle to input data at index=0
-            input_data = dm.DataView(input_data[1::], current_candle)
+            input_data = dm.DataView(input_data[1::], framedata.curr_candle)
         else:
             input_data = dm.DataView(input_data)
 

@@ -1,10 +1,10 @@
 import threading
 from time import time, sleep
 from copy import deepcopy
-from math import copysign
 from os.path import exists
 
 import data_manager as dm
+from data_manager import Timeframe
 from indicator_handler import IndicatorHandler
 from trader_handler import TraderHandler
 from visualizations import Visualization
@@ -20,6 +20,7 @@ class Simulator:
         self.control_event = threading.Event()
         self.frame_vis_event = threading.Event()
         self.frame_vis_event.set()
+        self.lock = threading.Lock() # guards frame_data between the sim thread and UI-thread stop()
 
         self.data = dm.data
         self.tick_data = dm.tick_data
@@ -49,8 +50,12 @@ class Simulator:
             self.control_event.set()
 
     def stop(self):
-        self.control_event.clear()
-        self.reset()
+        # lock waits for an in-flight frame, so it can't be drawn over the reset
+        with self.lock:
+            self.control_event.clear()
+            if self.is_input_valid:
+                self.reset()
+                self.comm.reset_frame_signal.emit(deepcopy(self.frame_data))
 
     def pause(self):
         self.control_event.clear()
@@ -73,13 +78,24 @@ class Simulator:
         if self.running:
             print('[Simulator] Cannot reset simulator while running')
         else:
-            self.frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time)
-            if self.use_ticks:
-                self.tick_data_idx = get_idx_from_time(self.tick_data, self.start_time)
-            self.frame_data.curr_candle = None
+            self._set_start_frame()
             # TODO: reset indicators and traders
 
-    def setup_simulator(self, data_file, start_time, stop_time, interval, use_ticks, tick_data_file=None):
+    def _set_start_frame(self):
+        '''
+        Start frame is the last closed bar before start time - indicators and traders are initialized up to and including it.
+        Simulation starts with the first bar opening at or after start time (with ticks: first tick of that bar).
+        Start time does not have to match any bar time exactly.
+        '''
+        self.frame_data.core_data_idx = self.data.get_idx(self.start_time, 'GREATER_OR_EQUAL') - 1
+        if self.use_ticks:
+            # last tick of the start bar, so the first step lands on the first tick of the next bar
+            next_bar_time = self.data[self.frame_data.core_data_idx + 1].Date
+            self.tick_data_idx = self.tick_data.get_idx(next_bar_time, 'GREATER_OR_EQUAL') - 1
+        self.frame_data.time = self.start_time
+        self.frame_data.curr_candle = None
+
+    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -93,28 +109,24 @@ class Simulator:
                 print('[Simulator] Start or stop time is invalid')
             elif interval < 0:
                 print('[Simulator] Interval parameter must be a positive number')
-            elif use_ticks and tick_data_file is None:
-                print('[Simulator] Missing tick data')
-            elif not exists(tick_data_file):
-                print('[Simulator] Cannot find tick data file: %s' % tick_data_file)
+            elif use_ticks and timeframe == Timeframe.M1:
+                print('[Simulator] Ticks are only available for timeframes larger than M1 bars')
             else:
-                self._load_data(data_file)
+                self._load_data(data_file, timeframe)
                 self._set_start_time(start_time)
                 self._set_stop_time(stop_time)
                 self._set_interval(interval)
                 self.use_ticks = use_ticks
                 if self.use_ticks:
-                    self._load_tick_data(tick_data_file)
-                    self.tick_data_idx = get_idx_from_time(self.tick_data, self.start_time)
+                    self._load_tick_data(data_file)
 
-                self.frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time, op='GREATER_OR_EQUAL')
-                self.frame_data.time = self.start_time
-                self.frame_data.curr_candle = None
+                self._set_start_frame()
                 self.frame_data.reset = True
 
                 self.is_input_valid = True
 
                 self.indicator_handler.set_init_frame(self.frame_data.core_data_idx)
+                self.trader_handler.set_start_balance(start_balance) # before set_init_frame, which fills balance history with it
                 self.trader_handler.set_init_frame(self.frame_data.core_data_idx)
                 self._draw_init_frame()
                     
@@ -125,8 +137,8 @@ class Simulator:
     def _load_tick_data(self, data_file):
         self.tick_data.load_data(data_file)
     
-    def _load_data(self, data_file):
-        self.data.load_data(data_file)
+    def _load_data(self, data_file, timeframe: Timeframe = Timeframe.M1):
+        self.data.load_data(data_file, timeframe)
 
     def _set_start_time(self, time):
         ''' Time should have format yyyy-m[m]-d[d] hh:MM  - or pandas value '''
@@ -162,20 +174,28 @@ class Simulator:
 
             start_time = time()
 
-            self._update_frame_data()
+            self.frame_vis_event.wait() # wait for previous frame outside the lock - UI thread may need the lock in stop()
+            with self.lock:
+                if not self.running: # paused/stopped while waiting
+                    continue
 
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
+                self._update_frame_data()
 
-            # draw frame
-            self._draw_frame()
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+
+                # draw frame
+                self._draw_frame()
 
             # print("loop time", time()-start_time)
             sleep( max(0.0, self.interval-(time()-start_time) ) )
 
-            if self.frame_data.core_data_idx+1 >= self.data.shape[0] or self.data.Date[self.frame_data.core_data_idx+1] >= self.stop_time:
-                if not self.use_ticks or (self.tick_data_idx+1 >= self.tick_data.shape[0] or self.tick_data.Date[self.tick_data_idx+1] >= self.stop_time):
-                    self.stop()
+            if self.frame_data.core_data_idx+1 >= len(self.data) or self.data[self.frame_data.core_data_idx+1].Date >= self.stop_time:
+                if not self.use_ticks or (self.tick_data_idx+1 >= len(self.tick_data) or self.tick_data[self.tick_data_idx+1].Date >= self.stop_time):
+                    # rewind so Play starts over, but keep the last frame on screen
+                    with self.lock:
+                        self.control_event.clear()
+                        self.reset()
 
     def _draw_frame(self):
         self.frame_vis_event.wait()
@@ -183,66 +203,25 @@ class Simulator:
         self.frame_vis_event.clear()
         self.comm.update_vis_signal.emit(self.frame_vis_event, deepcopy(self.frame_data)) # emit signal # TODO: make note about important paradigm when sending parameters in other threads
     
-    # TODO: optimize (out) iloc
     def _update_frame_data(self, step=1):
         if self.use_ticks:
-            prev_time = self.data.Date[self.frame_data.core_data_idx]
-            next_time = self.data.Date[self.frame_data.core_data_idx + int(copysign(1, step))]     # step is always 1 for core data when using ticks
             self.tick_data_idx += step
-            candle = self.tick_data.iloc[self.tick_data_idx]
-            self.frame_data.time = candle.Date
-            if (step > 0 and self.tick_data.Date[self.tick_data_idx] >= next_time) or \
-               (step < 0 and self.tick_data.Date[self.tick_data_idx] <  prev_time):
-
-                self.frame_data.core_data_idx += int(copysign(1, step))
-                self.frame_data.curr_candle = self._calc_curr_candle(candle, step, True)
-            else:
-                self.frame_data.curr_candle = self._calc_curr_candle(candle, step)
-
+            self.frame_data.core_data_idx, self.frame_data.curr_candle = self._calc_curr_candle(self.tick_data_idx)
+            self.frame_data.time = self.frame_data.curr_candle.Date
         else:
             self.frame_data.core_data_idx += step
-            self.frame_data.time = self.data.Date[self.frame_data.core_data_idx]
+            self.frame_data.time = self.data[self.frame_data.core_data_idx].Date
 
         self.frame_data.reset = False
 
+    def _calc_curr_candle(self, tick_idx):
+        '''
+        Returns index of core bar containing tick_idx and its candle so far - built from ticks from bar start up to tick_idx.
+        Doesn't depend on previous state, so it works the same for step forward, backward or jump.
+        '''
+        core_idx = self.data.get_idx(self.tick_data[tick_idx].Date, 'LESS_OR_EQUAL')
+        bar_start = self.tick_data.get_idx(self.data[core_idx].Date, 'GREATER_OR_EQUAL')
+        return core_idx, self.tick_data.get_candle(bar_start, tick_idx)
 
-    def _calc_curr_candle(self, tick_candle, step, new_frame=False):
-        if step > 0:
-            if self.frame_data.curr_candle is None or new_frame:
-                return Candle(tick_candle.Date, tick_candle.Open, tick_candle.High, tick_candle.Low, tick_candle.Close)
-            else:
-                return Candle(tick_candle.Date, self.frame_data.curr_candle.Open, \
-                                                max(self.frame_data.curr_candle.High, tick_candle.Close), \
-                                                min(self.frame_data.curr_candle.Low, tick_candle.Close), \
-                                                tick_candle.Close )
-        else:
-            prev_time = self.data.Date[self.frame_data.core_data_idx]
-            next_time = self.data.Date[self.frame_data.core_data_idx + 1]
-
-            # find tick idx of candle at prev_time
-            tick_idx = self.tick_data_idx
-            while self.tick_data.Date[tick_idx] > prev_time:
-                tick_idx += step
-            candle = Candle(self.tick_data.Date[tick_idx], self.tick_data.Open[tick_idx], self.tick_data.High[tick_idx],
-                            self.tick_data.Low[tick_idx], self.tick_data.Close[tick_idx])
-
-            # go through the candles from prev_time to current one and build a candle
-            while tick_idx <= self.tick_data_idx:
-                candle.High = max(candle.High, self.tick_data.Close[tick_idx])
-                candle.Low = min(candle.Low, self.tick_data.Close[tick_idx])
-                candle.Close = self.tick_data.Close[tick_idx]
-                tick_idx -= step
-
-            candle.Date = tick_candle.Date
-            return candle
-
-
-            
     def _draw_init_frame(self):
-        frame_data = FrameData()
-        frame_data.core_data_idx = get_idx_from_time(self.data, self.start_time)
-        frame_data.time = self.start_time
-        frame_data.curr_candle = None
-        frame_data.reset = True
-
         self.comm.init_frame_signal.emit(deepcopy(self.frame_data))

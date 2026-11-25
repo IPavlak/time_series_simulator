@@ -581,24 +581,23 @@ class Visualization(QGraphicsView):
         # Ensure we don't exceed pool size
         if num_visible > self.POOL_SIZE:
             num_visible = self.POOL_SIZE
-            
+
+        # columns looked up once per redraw - doing it per candle costs ~1-2 us each, up to 4000 candles
+        opens, highs, lows, closes = self.data.Open.values, self.data.High.values, self.data.Low.values, self.data.Close.values
+        data_len = len(self.data)
+
         for k in range(num_visible):
             item = self.candle_pool[k]
             i = start_i + k
-            
+
             # Only draw valid data up to the current simulation frame
-            if 0 <= i <= self.frame_idx and i < len(self.data):
+            if 0 <= i <= self.frame_idx and i < data_len:
                 # Check if it's the current candle being updated
                 if i == self.frame_idx and self.current_candle_cache:
                     c = self.current_candle_cache
                     item.update_data(c.Open, c.High, c.Low, c.Close)
                 else:
-                    # Fast access
-                    o = self.data.Open.values[i]
-                    h = self.data.High.values[i]
-                    l = self.data.Low.values[i]
-                    c = self.data.Close.values[i]
-                    item.update_data(o, h, l, c)
+                    item.update_data(opens[i], highs[i], lows[i], closes[i])
                 
                 item.setPos(i, 0)
                 item.setVisible(True)

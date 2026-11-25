@@ -13,45 +13,6 @@ class FrameData:
     '''
     reset = True
 
-class Candle:
-    def __init__(self, Date, Open, High, Low, Close):
-        self.Date = Date
-        self.Open = Open
-        self.High = High
-        self.Low = Low
-        self.Close = Close
-        
-
-def get_idx_from_time(data, time, op='EQUAL'):
-    ''' 
-    Get row index from given data and time - this function is costly so it should not be frequently used.
-    Data should be pandas DataFrame with 'Date' as one of the columns
-    op parameter can be EQUAL, GREATER_OR_EQUAL or LESS_OR_EQUAL - to search for appropriate idx
-    '''
-    if op == 'EQUAL':
-        return data[data['Date'] == time].index[0]
-    elif op == 'GREATER_OR_EQUAL':
-        return data[data['Date'] >= time].index[0]
-    elif op == 'LESS_OR_EQUAL':
-        return data[data['Date'] <= time].index[-1]
-    else:
-        raise ValueError('op parameter value must be one of the following: '
-        '[\'EQUAL\', \'GREATER_OR_EQUAL\', \'LESS_OR_EQUAL\'')
-
-def get_idx_from_time_and_hint(time, data, curr_idx):
-    last_time = data.Date[curr_idx]
-    step = 0
-    if last_time < time: step = 1
-    elif last_time > time: step = -1
-    data_idx = curr_idx + step
-
-    while (step > 0 and data.Date[data_idx] <= time) or \
-          (step < 0 and data.Date[data_idx] >= time):
-        data_idx += step
-    data_idx -= step
-
-    return data_idx
-
 def import_module(module: str):
     from os.path import abspath
 

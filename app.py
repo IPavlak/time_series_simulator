@@ -18,8 +18,8 @@ from core_simulator import *
 
 # Data
 
-data_file = 'data/EURUSD/EURUSD60.csv'
-tick_data_file = 'data/EURUSD/EURUSD1.csv'
+data_file = 'data/EURUSD/EURUSD1.csv' # M1 - all other timeframes are built from it
+timeframe = Timeframe.H1
 
 ########################################
 
@@ -52,6 +52,7 @@ def testRun(start_vis, stop_vis):
 class Communicate(QtCore.QObject):
     update_vis_signal = QtCore.pyqtSignal(threading.Event, FrameData)
     init_frame_signal = QtCore.pyqtSignal(FrameData)
+    reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
     # add_plot_signal = QtCore.pyqtSignal(object, object)  # data_source, vis_params
 
 ''' End Class '''
@@ -60,7 +61,7 @@ class Communicate(QtCore.QObject):
 def runSim():
     start_time = pd.Timestamp('2019-1-3 00:00')
     stop_time = pd.Timestamp('2019-1-6 00:00')
-    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, use_ticks=False, tick_data_file=tick_data_file)
+    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, timeframe=timeframe)
     sim.add_indicator(indicator_name='indicator_ex1', indicator='indicators/indicator_example1.py')
     sim.add_trader(trader_name='trader_ex1', trader='traders/trader_example1.py')
     # sim.start()
@@ -82,6 +83,7 @@ if __name__ == '__main__':
     comm = Communicate()
     comm.update_vis_signal.connect(vis.update_frame)
     comm.init_frame_signal.connect(vis.set_init_frame)
+    comm.reset_frame_signal.connect(vis.set_init_frame, QtCore.Qt.QueuedConnection)
     # comm.add_plot_signal.connect(vis.add_plot)
 
     ### Simulator
@@ -91,6 +93,7 @@ if __name__ == '__main__':
     ui = UI(sim, vis)
     comm.update_vis_signal.connect(ui.update_balance_vis)
     comm.init_frame_signal.connect(ui.balance_widget.set_init_frame)
+    comm.reset_frame_signal.connect(ui.balance_widget.set_init_frame, QtCore.Qt.QueuedConnection)
 
     runSim()
 

@@ -81,6 +81,7 @@ class UI(QMainWindow, Ui_MainWindow):
     @QtCore.pyqtSlot()
     def on_stopButton_clicked(self):
         self.sim.stop()
+        self.playToggleButton.setIcon(self.icon_play)
     
     @QtCore.pyqtSlot()
     def on_forwardButton_clicked(self):

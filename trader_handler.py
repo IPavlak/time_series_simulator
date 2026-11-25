@@ -19,12 +19,12 @@ class TraderDef:
 class TraderHandler:
     ''' TraderHandler is a class that takes care of all traders '''
 
-    def __init__(self, indicator_handler, start_balance=10000.0):
+    def __init__(self, indicator_handler):
         self.data = dm.data
         self.data_idx = 0
         self.traders = OrderedDict()
         self.indicator_handler = indicator_handler
-        self.start_balance = start_balance
+        self.start_balance = 10000.0
         self.account_balance = None # initialized at set_init_frame
         
 
@@ -34,6 +34,9 @@ class TraderHandler:
         self.account_balance[:] = np.nan
         self.data_idx = data_idx
         self.account_balance[0:self.data_idx+1] = self.start_balance
+
+    def set_start_balance(self, balance):
+        self.start_balance = balance
 
     # TODO: check for circular dependencies
     def add_trader(self, trader_name: str, trader_module: str, trader_parameters: Dict):
@@ -53,7 +56,7 @@ class TraderHandler:
         depedency_indicators = []
         for dependency_name, dependency in trader_def.dependencies.items():
             # TODO: try catch in case dependency is missing required fields
-            dependency_indicator = self.indicator_handler.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'], self.data_idx)
+            dependency_indicator = self.indicator_handler.add_indicator(dependency_name, dependency['indicator'], dependency['parameters'])
             depedency_indicators.append( dependency_indicator )
 
         trader = trader_def.trader_class(trader_name, trader_parameters)
@@ -69,15 +72,9 @@ class TraderHandler:
         input_data = self.data[0:self.data_idx+1]
         input_data.reverse()
 
-        # TODO: BENCHMARK
         if framedata.curr_candle is not None:
-            current_candle = pd.DataFrame({'Date':  framedata.curr_candle.Date,
-                                           'Open':  framedata.curr_candle.Open,
-                                           'High':  framedata.curr_candle.High,
-                                           'Low':   framedata.curr_candle.Low,
-                                           'Close': framedata.curr_candle.Close},  index=[0])
             # add current candle to input data at index=0
-            input_data = dm.DataView(input_data[1::], current_candle)
+            input_data = dm.DataView(input_data[1::], framedata.curr_candle)
         else:
             input_data = dm.DataView(input_data)
 
