@@ -82,12 +82,16 @@ class Simulator:
             # TODO: reset indicators and traders
 
     def _set_start_frame(self):
-        ''' Move frame to start time - start time does not have to match any bar time exactly '''
+        '''
+        Start frame is the last closed bar before start time - indicators and traders are initialized up to and including it.
+        Simulation starts with the first bar opening at or after start time (with ticks: first tick of that bar).
+        Start time does not have to match any bar time exactly.
+        '''
+        self.frame_data.core_data_idx = self.data.get_idx(self.start_time, 'GREATER_OR_EQUAL') - 1
         if self.use_ticks:
-            self.tick_data_idx = self.tick_data.get_idx(self.start_time, 'GREATER_OR_EQUAL')
-            self.frame_data.core_data_idx, _ = self._calc_curr_candle(self.tick_data_idx) # core bar containing that tick
-        else:
-            self.frame_data.core_data_idx = self.data.get_idx(self.start_time, 'GREATER_OR_EQUAL')
+            # last tick of the start bar, so the first step lands on the first tick of the next bar
+            next_bar_time = self.data[self.frame_data.core_data_idx + 1].Date
+            self.tick_data_idx = self.tick_data.get_idx(next_bar_time, 'GREATER_OR_EQUAL') - 1
         self.frame_data.time = self.start_time
         self.frame_data.curr_candle = None
 
@@ -122,8 +126,8 @@ class Simulator:
                 self.is_input_valid = True
 
                 self.indicator_handler.set_init_frame(self.frame_data.core_data_idx)
+                self.trader_handler.set_start_balance(start_balance) # before set_init_frame, which fills balance history with it
                 self.trader_handler.set_init_frame(self.frame_data.core_data_idx)
-                self.trader_handler.set_start_balance(start_balance)
                 self._draw_init_frame()
                     
 
