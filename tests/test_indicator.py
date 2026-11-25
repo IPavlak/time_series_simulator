@@ -1,0 +1,151 @@
+import unittest
+
+import numpy as np
+import pandas as pd
+
+import data_manager as dm
+from data_manager import DataView
+from indicator import SystemIndicator
+from visualizations import VisualizationParams
+from tests import helpers as h
+
+
+class CloseIndicator(SystemIndicator):
+    def initialize(self, data):
+        if not hasattr(self, 'init_idx'):
+            self.init_idx = []
+        self.init_idx.append(data[0].Date)
+        return [data[0].Close]
+
+    def calculate(self, data):
+        return [data[0].Close]
+
+
+class ThreeBarIndicator(SystemIndicator):
+    ''' outputs 3 values each frame: for current bar and 2 previous ones '''
+    value = 0.0
+    def calculate(self, data):
+        self.value += 1
+        return [self.value] * 3
+
+
+def input_for(idx, candle=None):
+    ''' input data as IndicatorHandler builds it: latest first '''
+    data = dm.data[0:idx + 1]
+    data.reverse()
+    return DataView(data[1::], candle) if candle else DataView(data)
+
+
+class SystemIndicatorTest(h.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.data = h.load_ramp()
+        self.n = len(self.data)
+
+    def test_init_fills_history_with_initialize(self):
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        self.assertEqual(ind.output.shape, (self.n, 1))
+        self.assertEqual(ind.data_idx, 50)
+        for i in range(40, 51):
+            self.assertEqual(ind.output[i, 0], self.data[i].Close, i)
+        self.assertTrue(np.isnan(ind.output[39, 0]))
+        self.assertTrue(np.isnan(ind.output[51:, 0]).all()) # nothing from the future
+        self.assertEqual(ind.init_idx[-1], self.data[50].Date) # each call gets data up to its bar, latest first
+
+    def test_init_without_initialize_leaves_nan(self):
+        ind = ThreeBarIndicator('x')
+        ind.init(50)
+        self.assertTrue(np.isnan(ind.output).all())
+
+    def test_update_writes_outputs_backwards_from_current_bar(self):
+        ind = ThreeBarIndicator('x')
+        ind.init(50)
+        ind.update(input_for(51), 51)
+        self.assertEqual(list(ind.output[49:52, 0]), [1.0, 1.0, 1.0])
+        self.assertEqual(ind.last_output_size, 3)
+
+    def test_not_persistent_output_is_replaced_each_frame(self):
+        '''
+        SUSPECTED BUG: with PERSIST False the previous frame's outputs should be removed, but reset_last_output is called
+        with the new bar index, so it clears [new idx .. new idx-2] and leaves the oldest previous output (idx 49) behind.
+        '''
+        ind = ThreeBarIndicator('x', {'PERSIST': False})
+        self.assertFalse(ind.parameters.PERSIST)
+        ind.init(50)
+        ind.update(input_for(51), 51)   # writes 49, 50, 51
+        ind.update(input_for(52), 52)   # should leave only 50, 51, 52
+        self.assertEqual(list(ind.output[50:53, 0]), [2.0, 2.0, 2.0])
+        self.assertTrue(np.isnan(ind.output[49, 0]), ind.output[47:53, 0])
+
+    def test_not_persistent_output_in_same_bar(self):
+        ''' tick mode: same bar updated again - previous output is replaced '''
+        ind = ThreeBarIndicator('x', {'PERSIST': False})
+        ind.init(50)
+        ind.update(input_for(51), 51)
+        ind.update(input_for(51), 51)
+        self.assertEqual(list(ind.output[49:52, 0]), [2.0, 2.0, 2.0])
+
+    def test_subscript_returns_output_relative_to_current_bar(self):
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        ind.update(input_for(51), 51)
+        self.assertEqual(float(ind[0]), self.data[51].Close)
+        self.assertEqual(float(ind[1]), self.data[50].Close)
+
+    def test_subscript_returns_a_number(self):
+        ''' SUSPECTED BUG (minor): indicator[i] returns a 1-element numpy array, so e.g. f'{ind[0]:.5f}' raises '''
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        self.assertEqual(f'{ind[0]:.5f}', f'{self.data[50].Close:.5f}')
+
+    def test_subscript_with_wrong_type(self):
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        with h.quiet() as out:
+            self.assertIsNone(ind['a'])
+        self.assertIn('Unsupported subscript type', out.getvalue())
+
+    def test_get_data(self):
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        t = self.data[50].Date + pd.Timedelta(minutes=30) # inside bar 50
+        out = ind.get_data(t, 3)
+        self.assertEqual(out.shape, (3, 1))
+        self.assertEqual(list(out[:, 0]), [self.data[i].Close for i in (48, 49, 50)])
+
+    def test_tick_mode_input_has_current_candle_first(self):
+        from data_manager import Candle
+        candle = Candle(self.data[51].Date, 1.0, 2.0, 0.5, 1.5)
+        ind = CloseIndicator('close')
+        ind.init(50, n=10)
+        ind.update(input_for(51, candle), 51)
+        self.assertEqual(ind.output[51, 0], 1.5)
+
+    def test_parameters_become_attributes(self):
+        ind = CloseIndicator('close', {'period': 14, 'visualization': [{'COLOR': 'Green'}]})
+        self.assertEqual(ind.period, 14)
+        self.assertEqual(ind.parameters.visualization[0].COLOR, 'Green')
+
+    def test_visualization_parameters_are_per_indicator(self):
+        ''' SUSPECTED BUG: visualization list is a class attribute of CommonParams, shared by every indicator '''
+        CloseIndicator('green', {'visualization': [{'COLOR': 'Green'}]})
+        other = CloseIndicator('default')
+        self.assertEqual(other.parameters.visualization[0].COLOR, VisualizationParams.COLOR)
+
+    def test_depending_indicators_become_attributes(self):
+        dep = CloseIndicator('sma')
+        ind = CloseIndicator('main')
+        ind.set_depending_indicators([dep])
+        self.assertIs(ind.sma, dep)
+
+    def test_missing_calculate_reports_it(self):
+        ''' SUSPECTED BUG (minor): default calculate() mixes "{}" and "%" formatting, raising TypeError instead of printing '''
+        ind = SystemIndicator('no_calculate')
+        with h.quiet() as out:
+            ind.calculate(input_for(10))
+        self.assertIn('Calculate function not provided', out.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()
