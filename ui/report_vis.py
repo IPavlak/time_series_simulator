@@ -20,6 +20,8 @@ order status is read once - prices and times are set before status changes, so t
 '''
 
 TIME_FORMAT = '%Y.%m.%d %H:%M'
+MIN_PAD = 3 # px, padding of Report table cells - between columns only when there is no free width to spread them over
+RIGHT_MARGIN = 20 # px, kept free right of Report table when its columns spread over the width
 MARKET_TYPES = (OrderType.BUY, OrderType.SELL)
 SELL_TYPES = (OrderType.SELL, OrderType.SELL_LIMIT, OrderType.SELL_STOP)
 
@@ -214,6 +216,8 @@ class ReportWidget(QtWidgets.QTextBrowser):
         self.frame_data = None
         self.start_idx = 0
         self.html = ''
+        self.pad = MIN_PAD # left padding of table columns but the first - grows so columns spread over the whole width
+        self.refreshing = False
         self.setStyleSheet('QTextBrowser { background: white; color: black; font-size: 8pt; }') # 8pt like MT4 report and Graph tab labels
         self.setWordWrapMode(QtGui.QTextOption.WordWrap) # never break inside statistics (&nbsp;), scroll instead
 
@@ -230,15 +234,36 @@ class ReportWidget(QtWidgets.QTextBrowser):
         super().showEvent(event)
         self.refresh()
 
+    def resizeEvent(self, event): # also called when viewport resizes (scroll bar shown or hidden)
+        super().resizeEvent(event)
+        if self.isVisible() and not self.refreshing: # setHtml in refresh shows scroll bar - refresh then fits to new width itself
+            self.refresh()
+
     def refresh(self):
         if self.frame_data is None:
             return
-        html = self._build_html()
-        if html != self.html: # setHtml scrolls to the top - only when something changed, keeping scroll position
-            scroll = self.verticalScrollBar().value()
-            self.setHtml(html)
-            self.verticalScrollBar().setValue(scroll)
-            self.html = html
+        self.refreshing = True # nested refresh in middle of setHtml would insert report twice
+        try:
+            for _ in range(2): # rebuilt once more if padding changed to fit the width
+                html = self._build_html()
+                if html != self.html: # setHtml scrolls to the top - only when something changed, keeping scroll position
+                    scroll = self.verticalScrollBar().value()
+                    self.setHtml(html)
+                    self.verticalScrollBar().setValue(scroll)
+                    self.html = html
+                if not self._fit_padding():
+                    break
+        finally:
+            self.refreshing = False
+
+    def _fit_padding(self) -> bool:
+        ''' Free width beside the table is shared by left padding of its columns but the first. Returns True if padding changed '''
+        doc = self.document()
+        table = doc.documentLayout().frameBoundingRect(doc.rootFrame().childFrames()[0])
+        free = self.viewport().width() - 2 * doc.documentMargin() - RIGHT_MARGIN - table.width()
+        pad = max(MIN_PAD, int(self.pad + free / 5)) # rounded down - table never wider than viewport
+        changed, self.pad = pad != self.pad, pad
+        return changed
 
     def _build_html(self):
         sim, trader_handler, data = self.sim, self.sim.trader_handler, dm.data
@@ -262,10 +287,10 @@ class ReportWidget(QtWidgets.QTextBrowser):
                 [('Initial deposit', _money(trader_handler.start_balance)), '', ('Spread', spread)]]
         rows += get_statistics(get_operations(trader_handler), trader_handler.start_balance)
 
-        html = ['<style>td { padding-left: 12px; padding-right: 12px; }</style>', # wider gap between columns, rows stay cellpadding high
+        html = [f'<style>td {{ padding-left: {self.pad}px; }} td.first {{ padding-left: {MIN_PAD}px; }}</style>', # gap before columns
                 f'<p><b>Strategy Tester Report</b><br>{escape(", ".join(t.name for t in traders))}</p>',
-                '<table cellspacing=0 cellpadding=3>'] # columns sized by content - with width 100% Qt squeezes and wraps labels
-        html += [f'<tr><td colspan=2>{label}</td><td colspan=4>{value}</td></tr>' for label, value in header]
+                f'<table cellspacing=0 cellpadding={MIN_PAD}>'] # columns sized by content - with width 100% Qt squeezes and wraps labels
+        html += [f'<tr><td colspan=2 class=first>{label}</td><td colspan=4>{value}</td></tr>' for label, value in header]
         shade = False
         for row in rows:
             if row is None:
@@ -275,6 +300,7 @@ class ReportWidget(QtWidgets.QTextBrowser):
             nowrap = lambda text: text.replace(' ', '&nbsp;')
             cells = ''.join(f'<td colspan=2 align=right>{nowrap(cell)}</td>' if isinstance(cell, str) else
                             f'<td>{nowrap(cell[0])}</td><td align=right>{nowrap(cell[1])}</td>' for cell in row)
+            cells = cells.replace('<td', '<td class=first', 1) # table starts at left edge, like the title
             cells += '<td></td>' * (6 - 2 * len(row)) # shade whole row
             html.append(f'<tr bgcolor="{"#F0F0F0" if shade else "#FFFFFF"}">{cells}</tr>')
         html.append('</table>')
