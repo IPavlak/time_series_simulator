@@ -83,10 +83,7 @@ class TraderOrderDataSourceWrapper(DataSourceInteraface):
                 continue
 
             if order.status == OrderStatus.PENDING:
-
-                data_idx = self.data.get_idx(time, 'LESS_OR_EQUAL')
-                for idx in range(data_idx-n+1, data_idx+1):
-                    output[idx, orders_num] = order.open_price
+                output[:, orders_num] = order.open_price # flat line at strike price across the visible bars
             else:
 
                 close_price = self.trader.current_price if order.status == OrderStatus.ACTIVE else order.close_price
@@ -268,10 +265,15 @@ class SystemTrader():
             return price <= order.take_profit
 
     def _is_strike_price_reached(self, price, order):
-        if order.type == OrderType.BUY_LIMIT or order.type == OrderType.BUY_STOP:
+        # buys fill at price + spread, sells at price - spread (same as market orders)
+        if order.type == OrderType.BUY_LIMIT:   # buy cheaper - price falls to strike
             return price <= order.open_price - self.spread
-        else:
+        elif order.type == OrderType.BUY_STOP:  # buy on breakout - price rises to strike
+            return price >= order.open_price - self.spread
+        elif order.type == OrderType.SELL_LIMIT: # sell higher - price rises to strike
             return price >= order.open_price + self.spread
+        else:                                    # SELL_STOP: sell on breakdown - price falls to strike
+            return price <= order.open_price + self.spread
 
     def get_last_order(self):
         time = None
