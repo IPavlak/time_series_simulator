@@ -4,6 +4,7 @@ from core_simulator import Simulator
 from ui.main_win import Ui_MainWindow
 from visualizations import Visualization
 from ui.balance_vis import BalanceWidget
+from ui.report_vis import ResultsWidget, ReportWidget
 
 
 class UI(QMainWindow, Ui_MainWindow):
@@ -37,10 +38,25 @@ class UI(QMainWindow, Ui_MainWindow):
         self.horizontalLayout.addWidget(self.vis)
         self.settingsToggled = True
 
-        # Custom Balance Graph
+        # Strategy tester tabs, same as MT4: Results | Graph | Report
         self.balance_widget = BalanceWidget(self.sim.trader_handler, self.vis)
         self.tab1_layout = QtWidgets.QVBoxLayout(self.tab)
         self.tab1_layout.addWidget(self.balance_widget)
+        self.report_widget = ReportWidget(self.sim)
+        self.tab2_layout = QtWidgets.QVBoxLayout(self.tab_2)
+        self.tab2_layout.addWidget(self.report_widget)
+        self.results_widget = ResultsWidget(self.sim.trader_handler)
+        self.results_tab = QtWidgets.QWidget()
+        self.results_tab_layout = QtWidgets.QVBoxLayout(self.results_tab)
+        self.results_tab_layout.addWidget(self.results_widget)
+        self.settingTabs.insertTab(0, self.results_tab, "Results")
+        # no size hints (same as balance widget) - so tabs don't change initial size of chart vs tabs
+        for widget in (self.results_widget, self.report_widget):
+            widget.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Ignored)
+        self.settingTabs.setTabText(self.settingTabs.indexOf(self.tab), "Graph")
+        self.settingTabs.setTabText(self.settingTabs.indexOf(self.tab_2), "Report")
+        self.settingTabs.setCurrentWidget(self.tab)
+        self.tester_widgets = (self.results_widget, self.balance_widget, self.report_widget)
 
         self.playToggleButton.setShortcut("Space")
         self.forwardButton.setShortcut("Right")
@@ -54,8 +70,13 @@ class UI(QMainWindow, Ui_MainWindow):
         self.stopButton.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
 
 
-    def update_balance_vis(self, event, frame_data):
-        self.balance_widget.update_data(frame_data)
+    def init_tester_tabs(self, frame_data):
+        for widget in self.tester_widgets:
+            widget.set_init_frame(frame_data)
+
+    def update_tester_tabs(self, event, frame_data):
+        for widget in self.tester_widgets:
+            widget.update_data(frame_data)
 
     @QtCore.pyqtSlot()
     def on_settingsToggleButton_clicked(self):
