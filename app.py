@@ -91,9 +91,9 @@ if __name__ == '__main__':
 
     ### User Interface
     ui = UI(sim, vis)
-    comm.update_vis_signal.connect(ui.update_balance_vis)
-    comm.init_frame_signal.connect(ui.balance_widget.set_init_frame)
-    comm.reset_frame_signal.connect(ui.balance_widget.set_init_frame, QtCore.Qt.QueuedConnection)
+    comm.update_vis_signal.connect(ui.update_tester_tabs)
+    comm.init_frame_signal.connect(ui.init_tester_tabs)
+    comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
 
     runSim()
 

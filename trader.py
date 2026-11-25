@@ -41,6 +41,7 @@ class Order:
     open_price = 0.0
     stop_loss = 0.0
     take_profit = 0.0
+    create_time = None  # when order was placed, open_time of pending order is set again when it gets filled
     open_time = None
     close_time = None
     close_price = 0.0
@@ -114,6 +115,7 @@ class SystemTrader():
     def __init__(self, name="trader", parameters: Dict = {}):
         
         self.parameters = CommonParams()
+        self.input_parameters = {} # parameters as given to trader - shown in report
         self.set_parameters(parameters)
         # TODO: check vis params validity
         self.name = name
@@ -146,6 +148,7 @@ class SystemTrader():
         return [order for order in self.orders.values() if order.status == OrderStatus.PENDING]
 
     def set_parameters(self, parameters: Dict):
+        self.input_parameters.update(parameters)
         update_from_dict(self.parameters, parameters)
         for name, value in parameters.items():
             # TODO: check if param name already exists - hasattr
@@ -186,8 +189,9 @@ class SystemTrader():
         order.amount = amount
         order.stop_loss = stop_loss
         order.take_profit = take_profit
+        order.create_time = self.current_time
         order.open_time = self.current_time
-        
+
         if order_type == OrderType.BUY:
             order.open_price = self.current_price + self.spread
             order.status = OrderStatus.ACTIVE
