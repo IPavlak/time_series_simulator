@@ -251,21 +251,26 @@ class DataView:
         self.dataframe = dataframe
         self.current_candle = current_candle
 
+    def __len__(self):
+        return len(self.dataframe) + (self.current_candle is not None)
+
     def __getitem__(self, item):
-        if type(item) == int:
-            if self.current_candle is None:
-                return self.dataframe[item]
-            elif item == 0:
-                return self.current_candle
-            else:
-                return self.dataframe[item-1]
+        if self.current_candle is None:
+            return self.dataframe[item]
+
+        pos = range(len(self))[item]    # handles negatives, None, steps, raises IndexError
+        if isinstance(item, (int, np.integer)):
+            return self.current_candle if pos == 0 else self.dataframe[pos - 1]
         elif type(item) == slice:
-            if self.current_candle is None:
-                return DataView(self.dataframe[item])
-            elif item.start == 0:
-                return DataView(self.dataframe[item.start+1:item.stop], self.current_candle)
-            else:
-                return DataView(self.dataframe[item])
+            # pos holds positions of this view (candle is 0), history position = view position - 1
+            if not pos:
+                return DataView(self.dataframe[0:0])
+            if pos.step > 0 and pos.start == 0: # candle is first => keep it, the rest comes from history
+                return DataView(self.dataframe[pos.step-1 : pos.stop-1 : pos.step], self.current_candle)
+            if pos.step < 0 and pos[-1] == 0:
+                raise IndexError("Reversed slice including current candle is not supported.")
+            stop = pos.stop - 1
+            return DataView(self.dataframe[pos.start-1 : stop if stop >= 0 else None : pos.step]) # candle not in slice
         else:
             raise TypeError("Invalid argument type.")
 
