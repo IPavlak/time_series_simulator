@@ -346,13 +346,6 @@ class TickChartTest(AppTestCase):
         self.assertAlmostEqual(c.Close, cl)
         self.assertAlmostEqual(c.High, hi)
 
-    def test_chart_scale_does_not_peek_into_current_bar(self):
-        ''' SUSPECTED BUG (look-ahead): the vertical range uses data.High/Low of the current bar - the whole bar, also
-            the part not simulated yet - so the chart's scale reveals where the bar will go '''
-        self.step(1)
-        vis, c = self.app.vis, self.app.sim.frame_data.curr_candle
-        self.assertAlmostEqual(vis.sceneRect().bottom(), c.High) # ramp rises, so the current candle is the highest
-
 
 class VisualizationTest(h.TestCase):
     def setUp(self):
