@@ -66,17 +66,26 @@ class SystemIndicatorTest(h.TestCase):
         self.assertEqual(ind.last_output_size, 3)
 
     def test_not_persistent_output_is_replaced_each_frame(self):
-        '''
-        SUSPECTED BUG: with PERSIST False the previous frame's outputs should be removed, but reset_last_output is called
-        with the new bar index, so it clears [new idx .. new idx-2] and leaves the oldest previous output (idx 49) behind.
-        '''
+        ''' previous frame's outputs used to be cleared from the new bar index, leaving the oldest one (idx 49) behind '''
         ind = ThreeBarIndicator('x', {'PERSIST': False})
         self.assertFalse(ind.parameters.PERSIST)
         ind.init(50)
         ind.update(input_for(51), 51)   # writes 49, 50, 51
-        ind.update(input_for(52), 52)   # should leave only 50, 51, 52
+        ind.update(input_for(52), 52)   # leaves only 50, 51, 52
         self.assertEqual(list(ind.output[50:53, 0]), [2.0, 2.0, 2.0])
         self.assertTrue(np.isnan(ind.output[49, 0]), ind.output[47:53, 0])
+        ind.update(input_for(51), 51)   # step backward: 49, 50, 51
+        self.assertEqual(list(ind.output[49:52, 0]), [3.0, 3.0, 3.0])
+        self.assertTrue(np.isnan(ind.output[52, 0]), ind.output[47:53, 0])
+
+    def test_not_persistent_keeps_initialized_history(self):
+        ind = CloseIndicator('close', {'PERSIST': False})
+        ind.init(50, n=10)
+        ind.update(input_for(51), 51)
+        ind.update(input_for(52), 52)
+        self.assertEqual(ind.output[50, 0], self.data[50].Close) # from initialize - not a frame's output
+        self.assertTrue(np.isnan(ind.output[51, 0]))
+        self.assertEqual(ind.output[52, 0], self.data[52].Close)
 
     def test_not_persistent_output_in_same_bar(self):
         ''' tick mode: same bar updated again - previous output is replaced '''

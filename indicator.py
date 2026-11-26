@@ -69,11 +69,10 @@ class SystemIndicator(DataSourceInteraface):
             self.output[i] = np.nan
 
     def update(self, input_data, data_idx):
+        if not self.parameters.PERSIST:
+            self.reset_last_output(self.data_idx) # previous frame's outputs - data_idx still points to its bar
         self.data_idx = data_idx
 
-        if not self.parameters.PERSIST:
-            self.reset_last_output(self.data_idx)
-        
         output = self.calculate(input_data)
         for i in range(len(output)):
             self.output[self.data_idx-i] = output[i]
