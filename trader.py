@@ -11,10 +11,15 @@ import data_manager as dm
 from visualizations import DataSourceInteraface, VisualizationParams
 from utils import *
 
+def _line(color):
+    params = VisualizationParams()
+    params.COLOR = color
+    return params
+
 class CommonParams:
     # PRICE_TYPE = 'Price Type'
     PERSIST = True
-    visualization = [VisualizationParams()]
+    visualization = [_line('Blue'), _line('Red')] # buy, sell - trader's 'visualization' parameter updates them by position
 
 class OrderType(Enum):
     UNDEFINED = -1

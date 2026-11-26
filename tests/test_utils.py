@@ -76,14 +76,26 @@ class UpdateFromDictTest(h.TestCase):
             update_from_dict(o, {'inner': 5})
 
     def test_does_not_change_other_instances(self):
-        '''
-        SUSPECTED BUG: list (and dict) values are class attributes, update_from_dict changes them in place,
-        so parsing parameters of one object changes them for every instance (see trader visualization tests).
-        '''
+        ''' defaults are class attributes - they used to be changed in place, so for every object '''
+        class Outer:
+            inner = VisualizationParams()
         first, second = Params(), Params()
         update_from_dict(first, {'visualization': [{'COLOR': 'Blue'}], 'options': {'b': 2}})
         self.assertEqual(second.visualization[0].COLOR, VisualizationParams.COLOR)
         self.assertEqual(second.options, {'a': 1})
+        update_from_dict(Outer(), {'inner': {'COLOR': 'Green'}})
+        self.assertEqual(Outer().inner.COLOR, VisualizationParams.COLOR)
+
+    def test_list_is_updated_by_position(self):
+        blue, red = VisualizationParams(), VisualizationParams()
+        blue.COLOR, red.COLOR = 'Blue', 'Red'
+        Params.visualization = [blue, red]
+        p = Params()
+        update_from_dict(p, {'visualization': [{'WIDTH': 5}]})      # only first given - second stays default
+        self.assertEqual([(v.COLOR, v.WIDTH) for v in p.visualization], [('Blue', 5), ('Red', VisualizationParams.WIDTH)])
+        update_from_dict(p, {'visualization': [{}, {}, {'COLOR': 'Green'}]}) # past the defaults - new element
+        self.assertEqual([v.COLOR for v in p.visualization], ['Blue', 'Red', 'Green'])
+        self.assertEqual((blue.WIDTH, len(Params.visualization)), (VisualizationParams.WIDTH, 2))
 
 
 class ToDictTest(unittest.TestCase):

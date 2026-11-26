@@ -1,3 +1,4 @@
+from copy import copy as _copy # underscore - modules do "from utils import *"
 from importlib import util
 
 class FrameData:
@@ -39,22 +40,30 @@ def to_dict(obj):
         return d
     
 def update_from_dict(obj, d):
+    '''
+    Sets obj's members from d. Dicts, lists and objects are replaced by updated copies, never changed in place -
+    defaults are class attributes, changing them would change them for every object of the class (e.g. all traders).
+    List is updated by position: each value updates a copy of the default at its index, past the defaults a new element
+    of the same type (list elements are all same type, list has to have at least 1 element). Defaults without a value stay.
+    '''
     for key, value in d.items():
         if hasattr(obj, key):
             member = getattr(obj, key)
             if isinstance(member, dict):
-                member.update(value)
+                setattr(obj, key, {**member, **value})
             elif isinstance(member, list):
                 if isinstance(value, list):
-                    for m in value:
-                        update_from_dict(member[-1], m)
-                        member.append(type(member[0])())    # list elements are all same type, object has to have at least 1 element defined
-                    member.pop()
+                    items = [_copy(member[i]) if i < len(member) else type(member[0])() for i in range(max(len(member), len(value)))]
+                    for item, item_value in zip(items, value):
+                        update_from_dict(item, item_value)
+                    setattr(obj, key, items)
                 else:
                     raise ValueError("Cannot parse from '{}' to '{}' (field name: '{}')".format(type(value), type(member), key))
             elif member.__class__.__module__ == 'builtins':
                 setattr(obj, key, value)
             elif isinstance(value, dict):
+                member = _copy(member)
                 update_from_dict(member, value)
+                setattr(obj, key, member)
             else:
                 raise ValueError("Cannot parse from '{}' to '{}' (field name: '{}')".format(type(value), member, key))

@@ -320,19 +320,20 @@ class TraderParametersTest(h.TestCase):
         self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Red')
 
     def test_visualization_parameters_are_per_trader(self):
-        ''' SUSPECTED BUG: CommonParams.visualization is a class attribute changed in place, so the second trader's
-            colours overwrite the first one's (and its sell colour ends up being its own buy colour) '''
+        ''' CommonParams.visualization is a class attribute - it used to be changed in place, so the second trader's
+            colours overwrote the first one's (and its sell colour ended up being its own buy colour) '''
         a = SystemTrader('a', {'visualization': [{'COLOR': 'Blue'}, {'COLOR': 'Red'}]})
         b = SystemTrader('b', {'visualization': [{'COLOR': 'Green'}, {'COLOR': 'Yellow'}]})
         colors = [p.get_buy_vis_params()[0].COLOR for p in (a, b)] + [p.get_sell_vis_params()[0].COLOR for p in (a, b)]
         self.assertEqual(colors, ['Blue', 'Green', 'Red', 'Yellow'])
 
     def test_trader_without_visualization_parameters(self):
-        ''' SUSPECTED BUG: a trader module without 'visualization' (2 entries) makes add_trader fail with IndexError
-            (unless an earlier trader already put 2 entries in the shared class list) '''
+        ''' a trader module without 'visualization' (2 entries) used to make add_trader fail with IndexError '''
         t = SystemTrader('t', {})
-        self.assertIsInstance(t.get_buy_vis_params()[0], VisualizationParams)
-        self.assertIsInstance(t.get_sell_vis_params()[0], VisualizationParams)
+        self.assertEqual((t.get_buy_vis_params()[0].COLOR, t.get_sell_vis_params()[0].COLOR), ('Blue', 'Red'))
+        buy_only = SystemTrader('b', {'visualization': [{'COLOR': 'Green', 'STYLE': 'Dashed'}]})
+        self.assertEqual((buy_only.get_buy_vis_params()[0].COLOR, buy_only.get_sell_vis_params()[0].COLOR), ('Green', 'Red'))
+        self.assertEqual(SystemTrader('c', {}).get_buy_vis_params()[0].COLOR, 'Blue') # defaults not changed
 
     def test_spread_parameter(self):
         ''' SUSPECTED BUG / QUESTION: a 'spread' parameter is overwritten by SystemTrader.__init__ (self.spread = 0.0

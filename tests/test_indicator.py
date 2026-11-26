@@ -137,7 +137,7 @@ class SystemIndicatorTest(h.TestCase):
         self.assertEqual(ind.parameters.visualization[0].COLOR, 'Green')
 
     def test_visualization_parameters_are_per_indicator(self):
-        ''' SUSPECTED BUG: visualization list is a class attribute of CommonParams, shared by every indicator '''
+        ''' visualization list is a class attribute of CommonParams - used to be changed for every indicator '''
         CloseIndicator('green', {'visualization': [{'COLOR': 'Green'}]})
         other = CloseIndicator('default')
         self.assertEqual(other.parameters.visualization[0].COLOR, VisualizationParams.COLOR)

@@ -102,13 +102,8 @@ def load_ramp(timeframe=Timeframe.H1):
 # Module level / class level state of the app that tests must not leak to each other
 
 def reset_shared_state():
-    import trader
-    import indicator
     import trader_handler
     import indicator_handler
-    from visualizations import VisualizationParams
-    trader.CommonParams.visualization = [VisualizationParams()]
-    indicator.CommonParams.visualization = [VisualizationParams()]
     trader_handler.TraderDef.parameters_def = {}
     trader_handler.TraderDef.dependencies = {}
     indicator_handler.IndicatorDef.parameters_def = {}

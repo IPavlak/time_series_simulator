@@ -110,6 +110,21 @@ class SetupTest(h.TestCase):
                                                      t.buy_pend_orders_data_source, t.sell_pend_orders_data_source])
         self.assertEqual(len(sim.comm.init_frame_signal.emitted), 2) # indicator redraws the initial frame
 
+    def test_add_trader_without_visualization_parameters(self):
+        ''' used to fail with IndexError - sell line style was read from a list with only one (buy) entry '''
+        path = h.write_module('''
+            from trader import SystemTrader
+            parameters = {'period': 14}
+            class Bare(SystemTrader):
+                pass
+        ''')
+        sim = h.make_sim()
+        with h.quiet():
+            sim.add_trader('ex', 'traders/trader_example1.py')
+            sim.add_trader('bare', path)
+        colors = [params[0].COLOR for _, params in sim.vis.plots]
+        self.assertEqual(colors, ['Blue', 'Red', 'Blue', 'Red'] * 2) # buy, sell, pending buy, pending sell per trader
+
 
 class StepTest(h.TestCase):
     def setUp(self):
