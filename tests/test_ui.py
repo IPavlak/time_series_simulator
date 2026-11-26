@@ -301,8 +301,8 @@ class ScenarioUiTest(AppTestCase):
         self.assertGreaterEqual(results.horizontalHeader().sectionSize(1), results.sizeHintForColumn(1))
 
     def test_deleted_pending_order_line_disappears(self):
-        ''' SUSPECTED BUG: QtPlotter only updates as many path items as get_data returns columns - when an order drops
-            out (pending order deleted, order closed before the visible bars) its old line stays on the chart '''
+        ''' QtPlotter used to update only as many path items as get_data returned columns - when an order dropped out
+            (pending order deleted, order closed before the visible bars) its old line stayed on the chart '''
         plan = {'2019-01-03 07:00': [('SELL_STOP', 1000.0, 1.1100, 1.0900, 1.1000)], '2019-01-03 08:00': [('close', 0)]}
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
                              traders=[('alpha', h.scripted_trader_file(), {'plan': plan})])
@@ -324,9 +324,8 @@ class IndicatorPlotTest(AppTestCase):
         self.assertEqual((last.x, last.y), (idx, dm.data[idx].Close))
 
     def test_second_indicator_does_not_leave_a_frozen_line(self):
-        ''' SUSPECTED BUG: add_indicator redraws the initial frame with reset=True, and Visualization handles reset by
-            forgetting plotters' path items (p.paths = []) without removing them from the scene, so the first
-            indicator's initial line stays on the chart for good '''
+        ''' add_indicator redraws the initial frame with reset=True, and Visualization used to handle reset by
+            forgetting plotters' path items (p.paths = []) while they stayed drawn in the scene '''
         self.app = build_app(indicators=[('a', 'indicators/indicator_example1.py', {}),
                                          ('b', 'indicators/indicator_example1.py', {})])
         self.step(2)

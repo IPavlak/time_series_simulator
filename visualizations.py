@@ -129,6 +129,14 @@ class QtPlotter:
             
             self.paths[i].setPath(path)
 
+        # fewer lines than last time (order deleted or out of view) - empty the rest, kept for reuse
+        for path_item in self.paths[data.shape[1]:]:
+            path_item.setPath(QPainterPath())
+
+    def clear(self):
+        for path_item in self.paths:
+            path_item.setPath(QPainterPath())
+
     def get_plots(self):
         return self.paths
 
@@ -451,7 +459,7 @@ class Visualization(QGraphicsView):
             for item in self.candle_pool:
                 item.setVisible(False)
             for p in self.plotters:
-                p.paths = [] 
+                p.clear() # forgetting path items (p.paths = []) would leave them drawn in the scene
         
         # Cache current candle for high-speed access
         if frame_data.curr_candle:
