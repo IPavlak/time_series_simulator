@@ -66,19 +66,28 @@ class Simulator:
 
     def step_forward(self):
         # may go a bit past stop time, but not past the end of data
-        if self.is_input_valid and not self.running and self.frame_data.time <= self.stop_time and not self._at_end():
-            self._update_frame_data()
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
-            self._draw_frame()
+        with self.lock: # sim thread may still be in the middle of a frame right after pause
+            if self._can_step() and self.frame_data.time <= self.stop_time and not self._at_end():
+                self._update_frame_data()
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+                self._draw_frame()
 
     def step_backward(self):
         # not before the start frame - traders that haven't run yet would trade on bars before start time
-        if self.is_input_valid and not self.running and self._frame_idx() > self.start_frame_idx:
-            self._update_frame_data(step=-1)
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
-            self._draw_frame()
+        with self.lock:
+            if self._can_step() and self._frame_idx() > self.start_frame_idx:
+                self._update_frame_data(step=-1)
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+                self._draw_frame()
+
+    def _can_step(self):
+        '''
+        Steps run on the UI thread. A frame the sim thread sent just before pause may not be drawn yet - waiting for it
+        here would block the UI thread that has to draw it, so the step is skipped instead.
+        '''
+        return self.is_input_valid and not self.running and self.frame_vis_event.is_set()
 
     def _frame_idx(self):
         ''' index of current frame in data the simulation steps through - ticks or bars '''

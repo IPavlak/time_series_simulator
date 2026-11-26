@@ -207,17 +207,32 @@ class StepTest(h.TestCase):
 
     def test_step_after_pause_with_frame_in_flight(self):
         '''
-        SUSPECTED BUG (race): the sim thread clears frame_vis_event and queues a frame for the UI thread. If the user
-        pauses and steps before the UI thread draws it, step_forward (on the UI thread) waits for that event forever -
-        the UI thread is the one that would set it, so the app freezes. Steps also don't take sim.lock.
+        The sim thread clears frame_vis_event and queues a frame for the UI thread. A step on the UI thread before that
+        frame is drawn used to wait for the event forever (UI frozen) - now the step is skipped.
         '''
         self.sim.frame_vis_event.clear() # frame sent by the sim thread, not drawn yet
         done = threading.Event()
         def step():
             h.step(self.sim)
+            with h.quiet():
+                self.sim.step_backward()
             done.set()
         threading.Thread(target=step, daemon=True).start()
-        self.assertTrue(done.wait(2.0), 'step_forward blocked')
+        self.assertTrue(done.wait(2.0), 'step blocked')
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
+        self.sim.frame_vis_event.set() # frame drawn - steps work again
+        h.step(self.sim)
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx + 1)
+
+    def test_step_waits_for_frame_the_sim_thread_is_making(self):
+        ''' right after pause the sim thread may still be updating a frame under the lock - a step must not run alongside '''
+        self.sim.lock.acquire()
+        done = threading.Event()
+        threading.Thread(target=lambda: (h.step(self.sim), done.set()), daemon=True).start()
+        self.assertFalse(done.wait(0.2))
+        self.sim.lock.release()
+        self.assertTrue(done.wait(2.0))
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx + 1)
 
     def test_stop_rewinds_to_start_frame(self):
         h.step(self.sim, 3)
