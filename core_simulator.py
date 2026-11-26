@@ -28,6 +28,7 @@ class Simulator:
         self.stop_time = None
         self.use_ticks = False
         self.tick_data_idx = -1
+        self.start_frame_idx = -1
         self.is_input_valid = False
         self.frame_data = FrameData()
 
@@ -72,7 +73,8 @@ class Simulator:
             self._draw_frame()
 
     def step_backward(self):
-        if self.is_input_valid and not self.running and self.frame_data.time >= self.start_time:
+        # not before the start frame - traders that haven't run yet would trade on bars before start time
+        if self.is_input_valid and not self.running and self._frame_idx() > self.start_frame_idx:
             self._update_frame_data(step=-1)
             self.indicator_handler.update(self.frame_data)
             self.trader_handler.update(self.frame_data)
@@ -105,6 +107,7 @@ class Simulator:
             self.tick_data_idx = self.tick_data.get_idx(next_bar_time, 'GREATER_OR_EQUAL') - 1
         self.frame_data.time = self.start_time
         self.frame_data.curr_candle = None
+        self.start_frame_idx = self._frame_idx()
 
     def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
         if self.running:

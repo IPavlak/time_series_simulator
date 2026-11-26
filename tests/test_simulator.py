@@ -157,9 +157,21 @@ class StepTest(h.TestCase):
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
 
     def test_step_backward_right_after_setup(self):
-        ''' SUSPECTED BUG: start frame time is set to start_time, so "time >= start_time" lets step backward go one bar
-            before the start frame (the Report then shows "Bars in test -1") - also after Stop and after Play ends '''
+        ''' was going one bar before the start frame, so traders that hadn't run yet traded on bars before start time '''
         with h.quiet():
+            self.sim.add_trader('t', h.scripted_trader_file(), {'plan': {'2019-01-03 08:00': [('BUY', 1.0, 1.0, 2.0)]}})
+            self.sim.step_backward()
+        t, = self.sim.trader_handler.traders.values()
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
+        self.assertEqual(self.comm.frames(), [])
+        h.step(self.sim, 2)
+        self.assertEqual([c[0] for c in t.calls], [START, START + HOUR])
+        self.assertEqual(t.orders, {})
+
+    def test_step_backward_after_stop(self):
+        h.step(self.sim, 3)
+        with h.quiet():
+            self.sim.stop()
             self.sim.step_backward()
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
 
@@ -272,6 +284,19 @@ class TickModeTest(h.TestCase):
             self.sim.step_backward()
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx + 1)
         self.assert_candle(self.sim.frame_data.curr_candle, '2019-01-03 10:00', '2019-01-03 10:59')
+
+    def test_step_backward_stops_at_start_frame(self):
+        with h.quiet():
+            self.sim.step_backward()
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
+        self.assertIsNone(self.sim.frame_data.curr_candle)
+        h.step(self.sim, 2)
+        with h.quiet():
+            for _ in range(4):
+                self.sim.step_backward()
+        self.assertEqual(self.sim.tick_data_idx, self.sim.start_frame_idx)
+        self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx) # whole start bar, built from its ticks
+        self.assert_candle(self.sim.frame_data.curr_candle, '2019-01-03 09:00', '2019-01-03 09:59')
 
     def test_step_forward_at_end_of_tick_data(self):
         sim = h.make_sim(start='2019-01-08 23:00', stop='2019-01-10 00:00', use_ticks=True)
