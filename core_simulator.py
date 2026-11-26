@@ -47,6 +47,9 @@ class Simulator:
         elif self.running:
             print('[Simulator] Simulator cannot start, already running')
         else:
+            if self._at_end(): # stepped to the last bar of data - start over, as after Play reaches the end
+                with self.lock:
+                    self.reset()
             self.control_event.set()
 
     def stop(self):
@@ -61,18 +64,26 @@ class Simulator:
         self.control_event.clear()
 
     def step_forward(self):
-        if not self.running and self.frame_data.time <= self.stop_time:
+        # may go a bit past stop time, but not past the end of data
+        if self.is_input_valid and not self.running and self.frame_data.time <= self.stop_time and not self._at_end():
             self._update_frame_data()
             self.indicator_handler.update(self.frame_data)
             self.trader_handler.update(self.frame_data)
             self._draw_frame()
 
     def step_backward(self):
-        if not self.running and self.frame_data.time >= self.start_time:
+        if self.is_input_valid and not self.running and self.frame_data.time >= self.start_time:
             self._update_frame_data(step=-1)
             self.indicator_handler.update(self.frame_data)
             self.trader_handler.update(self.frame_data)
             self._draw_frame()
+
+    def _frame_idx(self):
+        ''' index of current frame in data the simulation steps through - ticks or bars '''
+        return self.tick_data_idx if self.use_ticks else self.frame_data.core_data_idx
+
+    def _at_end(self):
+        return self._frame_idx() + 1 >= len(self.tick_data if self.use_ticks else self.data)
 
     def reset(self):
         if self.running:

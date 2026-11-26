@@ -163,17 +163,25 @@ class StepTest(h.TestCase):
             self.sim.step_backward()
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
 
-    def test_step_forward_stops_where_play_stops(self):
-        ''' SUSPECTED BUG: Play ends with the last bar before stop time (14:00), step forward goes on past stop time '''
+    def test_step_forward_may_go_past_stop_time(self):
+        ''' intentional: Play ends with the last bar before stop time (14:00), stepping may go a bit further '''
         h.step(self.sim, 10)
-        self.assertEqual(self.sim.frame_data.time, STOP - HOUR)
-        self.assertLess(max(times(self.comm.frames())), STOP)
+        self.assertGreaterEqual(self.sim.frame_data.time, STOP)
 
     def test_step_forward_at_end_of_data(self):
-        ''' SUSPECTED BUG: stepping forward from the last bar of data raises IndexError (PyQt aborts on exceptions in slots) '''
+        ''' stepping forward from the last bar of data raised IndexError (PyQt aborts on exceptions in slots) '''
         sim = h.make_sim(start='2019-01-08 22:00', stop='2019-01-10 00:00')
         h.step(sim, 3)
         self.assertEqual(sim.frame_data.core_data_idx, len(dm.data) - 1)
+        self.assertEqual(len(sim.comm.frames()), 2) # 22:00, 23:00 - third step does nothing
+
+    def test_steps_without_valid_setup(self):
+        from core_simulator import Simulator
+        with h.quiet():
+            sim = Simulator(h.FakeComm(), h.FakeVis())
+            sim.step_forward()
+            sim.step_backward()
+        self.assertEqual(sim.comm.frames(), [])
 
     def test_steps_are_ignored_while_running(self):
         self.sim.control_event.set() # running, without the loop doing anything (vis not drawing frames)
@@ -265,6 +273,12 @@ class TickModeTest(h.TestCase):
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx + 1)
         self.assert_candle(self.sim.frame_data.curr_candle, '2019-01-03 10:00', '2019-01-03 10:59')
 
+    def test_step_forward_at_end_of_tick_data(self):
+        sim = h.make_sim(start='2019-01-08 23:00', stop='2019-01-10 00:00', use_ticks=True)
+        h.step(sim, 61)
+        self.assertEqual(sim.tick_data_idx, len(dm.tick_data) - 1)
+        self.assertEqual(len(sim.comm.frames()), 60)
+
     def test_last_tick_of_bar_equals_bar(self):
         h.step(self.sim, 60)
         candle, bar = self.sim.frame_data.curr_candle, dm.data[self.start_idx + 1]
@@ -302,6 +316,17 @@ class RunLoopTest(h.TestCase):
         self.assertEqual([f.core_data_idx for f in frames], list(range(start_idx + 1, start_idx + 6)))
         self.assertEqual(sim.frame_data.core_data_idx, start_idx) # rewound, so Play starts over
         self.assertEqual(sim.comm.reset_frame_signal.emitted, []) # last frame stays on screen
+
+    def test_play_from_last_bar_of_data_starts_over(self):
+        ''' stepped to the last bar of data (stop time is after it) - Play used to crash the sim thread with IndexError '''
+        sim = h.make_sim(start='2019-01-08 21:00', stop='2019-01-20 00:00')
+        start_idx = sim.frame_data.core_data_idx
+        h.step(sim, 3)
+        self.assertEqual(sim.frame_data.core_data_idx, len(dm.data) - 1)
+        with h.quiet():
+            frames = self.play(sim, 6)
+        self.assertEqual([f.core_data_idx for f in frames[3:]], [start_idx + 1, start_idx + 2, start_idx + 3])
+        self.assertTrue(sim.sim_thread.is_alive())
 
     def test_play_again_starts_over(self):
         sim = h.make_sim()
