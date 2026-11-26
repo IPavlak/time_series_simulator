@@ -356,6 +356,7 @@ class RunLoopTest(h.TestCase):
         self.assertEqual([f.core_data_idx for f in frames], list(range(start_idx + 1, start_idx + 6)))
         self.assertEqual(sim.frame_data.core_data_idx, start_idx) # rewound, so Play starts over
         self.assertEqual(sim.comm.reset_frame_signal.emitted, []) # last frame stays on screen
+        self.assertTrue(h.wait_for(lambda: len(sim.comm.run_ended_signal.emitted) == 1, timeout=2)) # UI shows Play
 
     def test_play_from_last_bar_of_data_starts_over(self):
         ''' stepped to the last bar of data (stop time is after it) - Play used to crash the sim thread with IndexError '''

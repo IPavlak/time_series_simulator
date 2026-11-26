@@ -221,6 +221,7 @@ class FakeComm:
         self.update_vis_signal = FakeSignal(on_emit=(lambda event, frame: event.set()) if draw else None)
         self.init_frame_signal = FakeSignal()
         self.reset_frame_signal = FakeSignal()
+        self.run_ended_signal = FakeSignal()
 
     def frames(self):
         ''' frames drawn so far (update_vis_signal) '''

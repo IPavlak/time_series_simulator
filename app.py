@@ -53,6 +53,7 @@ class Communicate(QtCore.QObject):
     update_vis_signal = QtCore.pyqtSignal(threading.Event, FrameData)
     init_frame_signal = QtCore.pyqtSignal(FrameData)
     reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
+    run_ended_signal = QtCore.pyqtSignal() # simulation paused itself at stop time
     # add_plot_signal = QtCore.pyqtSignal(object, object)  # data_source, vis_params
 
 ''' End Class '''
@@ -94,6 +95,7 @@ if __name__ == '__main__':
     comm.update_vis_signal.connect(ui.update_tester_tabs)
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
+    comm.run_ended_signal.connect(ui.update_play_button)
 
     runSim()
 

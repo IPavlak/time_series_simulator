@@ -41,6 +41,7 @@ def build_app(data_file=None, start=START, stop=STOP, use_ticks=False, indicator
     comm.update_vis_signal.connect(ui.update_tester_tabs)
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
+    comm.run_ended_signal.connect(ui.update_play_button)
     with h.quiet():
         sim.setup_simulator(data_file or h.ramp_csv(), pd.Timestamp(start), pd.Timestamp(stop), interval=interval,
                             start_balance=10000.0, use_ticks=use_ticks, timeframe=Timeframe.H1)
@@ -229,10 +230,14 @@ class MainWindowTest(AppTestCase):
         self.assertEqual(self.ui.balance_widget.data_idx, last)
 
     def test_play_button_icon_after_end(self):
-        ''' SUSPECTED BUG: when Play reaches stop time the simulator pauses itself, but the button keeps the pause icon
-            (UI is not told) - the next click starts a new run while the icon suggests it pauses '''
+        ''' simulator pauses itself at stop time - the button used to keep the pause icon '''
         self.play_to_end()
         self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_play))
+        self.app.sim.interval = 0.05
+        QTest.mouseClick(self.ui.playToggleButton, Qt.LeftButton) # Play again
+        self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_pause))
+        self.ui.update_play_button() # a late run-ended signal must not undo it
+        self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_pause))
 
     def test_tester_tabs_follow_simulation(self):
         ui = self.ui

@@ -219,6 +219,7 @@ class Simulator:
                     with self.lock:
                         self.control_event.clear()
                         self.reset()
+                    self.comm.run_ended_signal.emit() # UI shows Play again
 
     def _draw_frame(self):
         self.frame_vis_event.wait()

@@ -78,6 +78,10 @@ class UI(QMainWindow, Ui_MainWindow):
         for widget in self.tester_widgets:
             widget.update_data(frame_data)
 
+    def update_play_button(self):
+        ''' from simulator state - Play may have been pressed again before this signal arrived '''
+        self.playToggleButton.setIcon(self.icon_pause if self.sim.running else self.icon_play)
+
     @QtCore.pyqtSlot()
     def on_settingsToggleButton_clicked(self):
         if self.settingsToggled:
