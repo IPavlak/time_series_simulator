@@ -292,16 +292,23 @@ class OrderLifecycleTest(h.TestCase):
         self.assertEqual(self.t.get_profit() is self.t.profit, True)
 
     def test_last_order(self):
-        ''' SUSPECTED BUG: get_last_order picks the order that closed first, not the last one '''
+        ''' order opened or closed most recently - used to return the one that closed first '''
+        self.assertEqual(self.t.get_last_order().status, OrderStatus.UNINITIALIZED) # no orders
         self.at(1, 1.10)
         a = self.create(BUY, 1000.0, 1.09, 1.12)
         self.at(2, 1.10)
         b = self.create(BUY, 1000.0, 1.09, 1.12)
+        self.assertEqual(self.t.get_last_order().id, b.id)
         self.at(3, 1.10)
         self.t.close_order(a.id)
+        self.assertEqual(self.t.get_last_order().id, a.id)
         self.at(4, 1.10)
         self.t.close_order(b.id)
         self.assertEqual(self.t.get_last_order().id, b.id)
+        self.at(5, 1.10)
+        c = self.create(SELL, 1000.0, 1.11, 1.09)
+        self.create(OrderType.BUY_LIMIT, 1000.0, 1.08, 1.12, 1.09) # pending orders don't count
+        self.assertEqual(self.t.get_last_order().id, c.id)
 
 
 class TraderParametersTest(h.TestCase):
