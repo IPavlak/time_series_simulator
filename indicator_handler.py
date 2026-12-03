@@ -32,6 +32,13 @@ class IndicatorHandler:
 
         indicator_def = self._get_indicator_def(indicator_module)
 
+        # checked here, before dependencies are added - otherwise it fails only on the first frame (in the sim thread)
+        indicator_class = indicator_def.indicator_class
+        if indicator_class is None:
+            raise ValueError("[IndicatorHandler] No SystemIndicator subclass in {}".format(indicator_module))
+        if indicator_class.calculate is SystemIndicator.calculate:
+            raise ValueError("[IndicatorHandler] Indicator '{}' does not define calculate()".format(indicator_name))
+
         # only parameters declared by the module are valid
         invalid_parameters = set(indicator_parameters) - set(indicator_def.parameters_def)
         if invalid_parameters:

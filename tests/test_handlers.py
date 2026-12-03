@@ -45,6 +45,45 @@ class IndicatorHandlerTest(h.TestCase):
             self.add(params={'period': 5})
         self.assertEqual(len(self.handler.indicators), 0)
 
+    def test_indicator_without_calculate_is_rejected_when_added(self):
+        ''' used to be accepted, then fail on the first frame - killing the sim thread on Play, aborting the app on a step '''
+        path = h.write_module(f'''
+            from indicator import SystemIndicator
+            dependencies = {{'base': {{'indicator': {self.path!r}, 'parameters': {{}}}}}}
+            parameters = {{}}
+            class NoCalculate(SystemIndicator):
+                def initialize(self, data):
+                    return [data[0].Close]
+        ''')
+        with self.assertRaisesRegex(ValueError, "'nocalc' does not define calculate"):
+            self.add('nocalc', path=path)
+        self.assertEqual(len(self.handler.indicators), 0) # its dependency was not added either
+
+    def test_module_without_indicator_class_is_rejected(self):
+        path = h.write_module('parameters = {}\n')
+        with self.assertRaisesRegex(ValueError, 'No SystemIndicator subclass'):
+            self.add('none', path=path)
+        self.assertEqual(len(self.handler.indicators), 0)
+
+    def test_calculate_inherited_from_user_class_is_accepted(self):
+        base = h.write_module('''
+            from indicator import SystemIndicator
+            class Base(SystemIndicator):
+                def calculate(self, data):
+                    return [data[0].Close * 2]
+        ''', name='base_indicator')
+        path = h.write_module(f'''
+            from utils import import_module
+            Base = import_module({base!r}).Base
+            parameters = {{}}
+            class Child(Base):
+                pass
+        ''')
+        ind = self.add('child', path=path)
+        self.assertEqual(type(ind).__name__, 'Child')
+        self.handler.update(frame_at(41))
+        self.assertAlmostEqual(float(ind.output[41, 0]), self.data[41].Close * 2)
+
     def test_rejected_parameters_do_not_leak_to_next_indicator(self):
         ''' for a module without `parameters`, defaults are IndicatorDef.parameters_def - a class attribute shared by all '''
         path = h.write_module('''

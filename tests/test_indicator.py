@@ -149,11 +149,15 @@ class SystemIndicatorTest(h.TestCase):
         self.assertIs(ind.sma, dep)
 
     def test_missing_calculate_reports_it(self):
-        ''' SUSPECTED BUG (minor): default calculate() mixes "{}" and "%" formatting, raising TypeError instead of printing '''
+        ''' default calculate() used to raise TypeError from its own message ("{}" formatted with %) - now it prints the
+            message and gives no output (add_indicator rejects such indicators, this is for ones created directly) '''
         ind = SystemIndicator('no_calculate')
+        ind.init(50)
         with h.quiet() as out:
-            ind.calculate(input_for(10))
-        self.assertIn('Calculate function not provided', out.getvalue())
+            self.assertEqual(ind.calculate(input_for(51)), [])
+            ind.update(input_for(51), 51)
+        self.assertIn('[no_calculate][SystemIndicator] Calculate function not provided', out.getvalue())
+        self.assertTrue(np.isnan(ind.output).all())
 
 
 if __name__ == '__main__':

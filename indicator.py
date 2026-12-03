@@ -91,4 +91,6 @@ class SystemIndicator(DataSourceInteraface):
         return []
     
     def calculate(self, data) -> List[Number]:
-        print("[{}][SystemIndicator] Calculate function not provided, cannot proceed." % self.name)
+        print("[{}][SystemIndicator] Calculate function not provided, cannot proceed.".format(self.name))
+        return []
+    
