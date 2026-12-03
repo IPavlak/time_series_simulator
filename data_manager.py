@@ -49,6 +49,8 @@ def _read_only(values):
 
 
 class Candle:
+    FIELDS = ('Date', 'Open', 'High', 'Low', 'Close', 'Volume') # same order as data columns
+
     def __init__(self, Date, Open, High, Low, Close, Volume=None):
         self.Date = Date
         self.Open = Open
@@ -56,6 +58,10 @@ class Candle:
         self.Low = Low
         self.Close = Close
         self.Volume = Volume
+
+    def __getitem__(self, key):
+        ''' candle['Close'] or candle[4], same as Row - user code gets a Candle as data[0] in tick mode '''
+        return getattr(self, self.FIELDS[key] if isinstance(key, (int, np.integer)) else key)
 
 
 class Row:

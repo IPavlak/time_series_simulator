@@ -162,10 +162,17 @@ class DataManagerAccessTest(unittest.TestCase):
             self.data[3]._private
 
     def test_row_positional_item_access_is_not_deprecated(self):
-        ''' SUSPECTED BUG (minor): row[1] goes through pandas Series positional access which warns in pandas 2 and breaks in 3 '''
+        ''' row[1] used to go through pandas Series positional access, which warns in pandas 2 and breaks in 3 '''
+        row = self.data[3]
         with warnings.catch_warnings():
             warnings.simplefilter('error')
-            self.assertEqual(self.data[3][1], self.df.Open[3])
+            self.assertEqual(row[1], self.df.Open[3])
+            self.assertEqual(row[np.int64(4)], self.df.Close[3])
+            self.assertEqual(row[-1], self.df.Volume[3])
+            self.assertEqual(row[0], self.df.Date[3])
+            self.assertIsInstance(row[0], pd.Timestamp) # same as row.Date
+        with self.assertRaises(IndexError):
+            row[6]
 
     def test_negative_index(self):
         self.assertEqual(self.data[-1].Date, self.df.Date.iloc[-1])
@@ -337,6 +344,21 @@ class DataViewTest(unittest.TestCase):
     def test_invalid_index_type(self):
         with self.assertRaises(TypeError):
             self.view['Close']
+
+    def test_candle_and_row_are_read_the_same_way(self):
+        ''' data[0] is a Candle in tick mode and a Row otherwise - user code reads both by name or position '''
+        candle = Candle(pd.Timestamp('2030-01-01'), 1.0, 2.0, 0.5, 1.5, 7)
+        row = self.history[0]
+        for item in (candle, row):
+            self.assertEqual([item[k] for k in range(6)], [getattr(item, f) for f in Candle.FIELDS])
+            self.assertEqual([item[f] for f in Candle.FIELDS], [getattr(item, f) for f in Candle.FIELDS])
+            self.assertEqual(item[-1], item.Volume)
+            self.assertEqual(item[np.int64(4)], item.Close)
+        self.assertEqual(list(self.history.data.columns), list(Candle.FIELDS))
+        with self.assertRaises(IndexError):
+            candle[6]
+        with self.assertRaises(AttributeError):
+            candle['Spread']
 
     def test_without_candle_passes_through(self):
         view = DataView(self.history)
