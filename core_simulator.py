@@ -28,7 +28,7 @@ class Simulator:
         self.stop_time = None
         self.use_ticks = False
         self.tick_data_idx = -1
-        self.start_frame_idx = -1
+        self.start_frame_time = None
         self.is_input_valid = False
         self.frame_data = FrameData()
 
@@ -62,9 +62,9 @@ class Simulator:
         self.control_event.clear()
 
     def step_forward(self):
-        # may go a bit past stop time, but not past the end of data
+        # may go past stop time, but not past the last bar of data
         with self.lock: # sim thread may still be in the middle of a frame right after pause
-            if self._can_step() and self.frame_data.time <= self.stop_time and not self._at_end():
+            if self._can_step() and self.frame_data.time < self.data[-1].Date:
                 self._update_frame_data()
                 self.indicator_handler.update(self.frame_data)
                 self.trader_handler.update(self.frame_data)
@@ -73,7 +73,7 @@ class Simulator:
     def step_backward(self):
         # not before the start frame - traders that haven't run yet would trade on bars before start time
         with self.lock:
-            if self._can_step() and self._frame_idx() > self.start_frame_idx:
+            if self._can_step() and self.frame_data.time > self.start_frame_time:
                 self._update_frame_data(step=-1)
                 self.indicator_handler.update(self.frame_data)
                 self.trader_handler.update(self.frame_data)
@@ -85,13 +85,6 @@ class Simulator:
         here would block the UI thread that has to draw it, so the step is skipped instead.
         '''
         return self.is_input_valid and not self.running and self.frame_vis_event.is_set()
-
-    def _frame_idx(self):
-        ''' index of current frame in data the simulation steps through - ticks or bars '''
-        return self.tick_data_idx if self.use_ticks else self.frame_data.core_data_idx
-
-    def _at_end(self):
-        return self._frame_idx() + 1 >= len(self.tick_data if self.use_ticks else self.data)
 
     def reset(self):
         if self.running:
@@ -107,13 +100,14 @@ class Simulator:
         Start time does not have to match any bar time exactly.
         '''
         self.frame_data.core_data_idx = self.data.get_idx(self.start_time, 'GREATER_OR_EQUAL') - 1
+        self.frame_data.time = self.data[max(self.frame_data.core_data_idx, 0)].Date
         if self.use_ticks:
             # last tick of the start bar, so the first step lands on the first tick of the next bar
             next_bar_time = self.data[self.frame_data.core_data_idx + 1].Date
             self.tick_data_idx = self.tick_data.get_idx(next_bar_time, 'GREATER_OR_EQUAL') - 1
-        self.frame_data.time = self.start_time
+            self.frame_data.time = self.tick_data[max(self.tick_data_idx, 0)].Date
         self.frame_data.curr_candle = None
-        self.start_frame_idx = self._frame_idx()
+        self.start_frame_time = self.frame_data.time
 
     def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
         if self.running:

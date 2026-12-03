@@ -1,3 +1,4 @@
+import os
 import threading
 import unittest
 
@@ -28,7 +29,7 @@ class SetupTest(h.TestCase):
         self.assertFalse(sim.running)
         f = sim.frame_data
         self.assertEqual(f.core_data_idx, bar_idx('2019-01-03 09:00'))
-        self.assertEqual((f.time, f.curr_candle, f.reset), (START, None, True))
+        self.assertEqual((f.time, f.curr_candle, f.reset), (START - HOUR, None, True)) # time of the start frame's bar
         self.assertEqual(len(comm.init_frame_signal.emitted), 1)
         init = comm.init_frame_signal.emitted[0][0]
         self.assertIsNot(init, f) # a copy goes to the UI thread
@@ -43,6 +44,52 @@ class SetupTest(h.TestCase):
         self.assertEqual(sim.frame_data.core_data_idx, bar_idx('2019-01-03 10:00'))
         h.step(sim)
         self.assertEqual(sim.frame_data.time, pd.Timestamp('2019-01-03 11:00'))
+
+    def test_start_at_first_bar(self):
+        ''' no bar before start time - start frame index is -1, its time is the first frame's (not data[-1], the last bar) '''
+        for use_ticks in (False, True):
+            sim = h.make_sim(start='2019-01-02 00:00', use_ticks=use_ticks)
+            self.assertEqual(dm.data[0].Date, pd.Timestamp('2019-01-02 00:00'))
+            self.assertEqual(sim.frame_data.core_data_idx, -1)
+            self.assertEqual(sim.frame_data.time, pd.Timestamp('2019-01-02 00:00'))
+            h.step(sim)
+            self.assertEqual((sim.frame_data.core_data_idx, sim.frame_data.time), (0, pd.Timestamp('2019-01-02 00:00')))
+
+    def test_step_back_stops_at_first_frame_of_data(self):
+        '''
+        Start frame index is -1 when there is no bar before start time - stepping back onto it used to wrap around to the
+        last bar (bars: time became the last bar's, step forward never worked again; ticks: ValueError).
+        '''
+        for use_ticks in (False, True):
+            sim = h.make_sim(start='2019-01-02 00:00', use_ticks=use_ticks)
+            h.step(sim, 2)
+            with h.quiet():
+                sim.step_backward()
+                sim.step_backward() # on the first frame of data - stays there
+            frame_idx = lambda: sim.tick_data_idx if use_ticks else sim.frame_data.core_data_idx
+            self.assertEqual(frame_idx(), 0)
+            self.assertEqual((sim.frame_data.core_data_idx, sim.frame_data.time), (0, pd.Timestamp('2019-01-02 00:00')))
+            h.step(sim)
+            self.assertEqual(frame_idx(), 1) # step forward still works
+            self.assertEqual(sim.frame_data.core_data_idx, 0 if use_ticks else 1) # second tick is still in the first bar
+
+    def test_step_back_stops_at_first_tick_after_first_bar_open(self):
+        '''
+        First tick (00:03) is later than the first bar's open time (00:00) - as in EURUSD1.csv, which starts at 20:03.
+        Comparing with the first bar's time let step back go from tick 0 to tick -1 (ValueError).
+        '''
+        rows = [(pd.Timestamp('2019-01-02 00:03') + pd.Timedelta(minutes=m), 1.1, 1.1, 1.1, 1.1, 1) for m in range(117)]
+        csv = h.write_m1_csv(os.path.join(h.TMP, 'LATE1.csv'), rows)
+        sim = h.make_sim(data_file=csv, start='2019-01-02 00:00', stop='2019-01-02 02:00', use_ticks=True)
+        self.assertEqual((dm.data[0].Date, dm.tick_data[0].Date), (pd.Timestamp('2019-01-02 00:00'), pd.Timestamp('2019-01-02 00:03')))
+        h.step(sim, 2)
+        with h.quiet():
+            sim.step_backward()
+            sim.step_backward() # on the first tick - stays there
+        self.assertEqual(sim.tick_data_idx, 0)
+        self.assertEqual((sim.frame_data.core_data_idx, sim.frame_data.time), (0, pd.Timestamp('2019-01-02 00:03')))
+        h.step(sim)
+        self.assertEqual(sim.tick_data_idx, 1) # step forward still works
 
     def test_start_balance(self):
         sim = h.make_sim(balance=2500.0)
@@ -191,9 +238,9 @@ class StepTest(h.TestCase):
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
 
     def test_step_forward_may_go_past_stop_time(self):
-        ''' intentional: Play ends with the last bar before stop time (14:00), stepping may go a bit further '''
+        ''' intentional: Play ends with the last bar before stop time (14:00), stepping goes on up to the last bar of data '''
         h.step(self.sim, 10)
-        self.assertGreaterEqual(self.sim.frame_data.time, STOP)
+        self.assertEqual(self.sim.frame_data.time, START + 9 * HOUR)
 
     def test_step_forward_at_end_of_data(self):
         ''' stepping forward from the last bar of data raised IndexError (PyQt aborts on exceptions in slots) '''
@@ -255,12 +302,15 @@ class StepTest(h.TestCase):
             self.sim.stop()
         self.assertFalse(self.sim.running)
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)
-        self.assertEqual(self.sim.frame_data.time, START)
+        self.assertEqual(self.sim.frame_data.time, START - HOUR)
         reset = self.comm.reset_frame_signal.emitted
         self.assertEqual(len(reset), 1)
         self.assertEqual(reset[0][0].core_data_idx, self.start_idx)
         h.step(self.sim)
         self.assertEqual(self.sim.frame_data.time, START)
+        with h.quiet():
+            self.sim.step_backward()
+        self.assertEqual(self.sim.frame_data.time, START - HOUR) # same start frame time as after Stop
 
     def test_stop_without_valid_input(self):
         from core_simulator import Simulator
@@ -289,6 +339,7 @@ class TickModeTest(h.TestCase):
     def test_start_frame(self):
         self.assertEqual(self.start_idx, bar_idx('2019-01-03 09:00'))
         self.assertEqual(dm.tick_data[self.sim.tick_data_idx].Date, pd.Timestamp('2019-01-03 09:59'))
+        self.assertEqual(self.sim.frame_data.time, pd.Timestamp('2019-01-03 09:59')) # last tick, as when stepping back onto it
         self.assertIsNone(self.sim.frame_data.curr_candle)
 
     def test_first_step_is_first_tick_of_first_bar(self):
@@ -324,15 +375,17 @@ class TickModeTest(h.TestCase):
         with h.quiet():
             for _ in range(4):
                 self.sim.step_backward()
-        self.assertEqual(self.sim.tick_data_idx, self.sim.start_frame_idx)
+        self.assertEqual(dm.tick_data[self.sim.tick_data_idx].Date, pd.Timestamp('2019-01-03 09:59')) # last tick of the start bar
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx) # whole start bar, built from its ticks
         self.assert_candle(self.sim.frame_data.curr_candle, '2019-01-03 09:00', '2019-01-03 09:59')
 
     def test_step_forward_at_end_of_tick_data(self):
-        sim = h.make_sim(start='2019-01-08 23:00', stop='2019-01-10 00:00', use_ticks=True)
-        h.step(sim, 61)
-        self.assertEqual(sim.tick_data_idx, len(dm.tick_data) - 1)
-        self.assertEqual(len(sim.comm.frames()), 60)
+        ''' steps stop at the time of the last bar of data, so with ticks at its first tick '''
+        sim = h.make_sim(start='2019-01-08 22:00', stop='2019-01-10 00:00', use_ticks=True)
+        h.step(sim, 62)
+        self.assertEqual(len(sim.comm.frames()), 61) # 22:00 .. 23:00 - last step does nothing
+        self.assertEqual(sim.frame_data.time, dm.data[-1].Date)
+        self.assertEqual(sim.tick_data_idx, len(dm.tick_data) - 60)
 
     def test_last_tick_of_bar_equals_bar(self):
         h.step(self.sim, 60)
