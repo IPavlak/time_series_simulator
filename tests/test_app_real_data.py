@@ -23,7 +23,6 @@ from tests.test_ui import build_app, visible_candles  # noqa: E402
 class AppRealDataTest(h.TestCase):
     @classmethod
     def setUpClass(cls):
-        h.reset_shared_state()
         cls.app = build_app(h.ramp_csv()) # replaced by runSim's setup below
         app.sim = cls.app.sim
         with h.quiet():
@@ -42,7 +41,6 @@ class AppRealDataTest(h.TestCase):
         cls.sim.pause()
         cls.ui.close()
         cls.ui.deleteLater()
-        h.reset_shared_state()
 
     def test_configuration(self):
         self.assertEqual(dm.data.data_file, app.data_file)

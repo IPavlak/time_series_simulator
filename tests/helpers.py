@@ -98,21 +98,7 @@ def load_ramp(timeframe=Timeframe.H1):
     return dm.data
 
 
-########################################
-# Module level / class level state of the app that tests must not leak to each other
-
-def reset_shared_state():
-    import trader_handler
-    import indicator_handler
-    trader_handler.TraderDef.parameters_def = {}
-    trader_handler.TraderDef.dependencies = {}
-    indicator_handler.IndicatorDef.parameters_def = {}
-    indicator_handler.IndicatorDef.dependencies = {}
-
-
-class TestCase(unittest.TestCase):
-    def setUp(self):
-        reset_shared_state()
+TestCase = unittest.TestCase # base of all tests
 
 
 @contextlib.contextmanager

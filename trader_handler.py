@@ -1,5 +1,4 @@
 from collections import OrderedDict
-from copy import deepcopy
 from typing import Dict
 from uuid import uuid4
 from inspect import getmembers, isclass
@@ -43,15 +42,14 @@ class TraderHandler:
         print("[TraderHandler] Adding trader '{}' from {}".format(trader_name, trader_module))
 
         trader_def = self._get_trader_def(trader_module)
-        default_parameters = deepcopy(trader_def.parameters_def)
-        
-        # update default parameters with given parameters 
-        trader_def.parameters_def.update(trader_parameters)
-        trader_parameters = trader_def.parameters_def
 
-        # if number of parameters have increased, that means that some parameters were not declared beforehand (invalid)
-        if len(trader_parameters) > len(default_parameters):
-            raise ValueError("[TraderHandler] Invalid parameters: ", set(trader_parameters) - set(default_parameters))
+        # only parameters declared by the module are valid
+        invalid_parameters = set(trader_parameters) - set(trader_def.parameters_def)
+        if invalid_parameters:
+            raise ValueError("[TraderHandler] Invalid parameters: ", invalid_parameters)
+
+        # given parameters override defaults - in a new dict, defaults may be shared (TraderDef.parameters_def)
+        trader_parameters = {**trader_def.parameters_def, **trader_parameters}
 
         depedency_indicators = []
         for dependency_name, dependency in trader_def.dependencies.items():

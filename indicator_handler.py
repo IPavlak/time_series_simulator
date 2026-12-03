@@ -1,5 +1,4 @@
 from collections import OrderedDict
-from copy import deepcopy
 from typing import Dict
 from uuid import uuid4
 from inspect import getmembers, isclass
@@ -32,15 +31,14 @@ class IndicatorHandler:
         print("[IndicatorHandler] Adding indicator '{}' from {}".format(indicator_name, indicator_module))
 
         indicator_def = self._get_indicator_def(indicator_module)
-        default_parameters = deepcopy(indicator_def.parameters_def)
-        
-        # update default parameters with given parameters 
-        indicator_def.parameters_def.update(indicator_parameters)
-        indicator_parameters = indicator_def.parameters_def
 
-        # if number of parameters have increased, that means that some parameters were not declared beforehand (invalid)
-        if len(indicator_parameters) > len(default_parameters):
-            raise ValueError("[IndicatorHandler] Invalid parameters: ", set(indicator_parameters) - set(default_parameters))
+        # only parameters declared by the module are valid
+        invalid_parameters = set(indicator_parameters) - set(indicator_def.parameters_def)
+        if invalid_parameters:
+            raise ValueError("[IndicatorHandler] Invalid parameters: ", invalid_parameters)
+
+        # given parameters override defaults - in a new dict, defaults may be shared (IndicatorDef.parameters_def)
+        indicator_parameters = {**indicator_def.parameters_def, **indicator_parameters}
 
         depedency_indicators = []
         for dependency_name, dependency in indicator_def.dependencies.items():

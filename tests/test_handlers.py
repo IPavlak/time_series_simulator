@@ -45,6 +45,19 @@ class IndicatorHandlerTest(h.TestCase):
             self.add(params={'period': 5})
         self.assertEqual(len(self.handler.indicators), 0)
 
+    def test_rejected_parameters_do_not_leak_to_next_indicator(self):
+        ''' for a module without `parameters`, defaults are IndicatorDef.parameters_def - a class attribute shared by all '''
+        path = h.write_module('''
+            from indicator import SystemIndicator
+            class Bare(SystemIndicator):
+                def calculate(self, data):
+                    pass
+        ''')
+        with self.assertRaises(ValueError):
+            self.add('first', {'size': 5}, path=path)
+        second = self.add('second', path=path)
+        self.assertFalse(hasattr(second, 'size'))
+
     def test_dependencies_are_added_first_and_attached(self):
         path = h.write_module(f'''
             from indicator import SystemIndicator
@@ -164,8 +177,7 @@ class TraderHandlerTest(h.TestCase):
         self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Red')
 
     def test_rejected_parameters_do_not_leak_to_next_trader(self):
-        ''' SUSPECTED BUG (minor): for a module without `parameters`, TraderDef.parameters_def (a class attribute) is
-            updated in place before validation, so rejected parameters are given to the next such trader '''
+        ''' for a module without `parameters`, defaults are TraderDef.parameters_def - a class attribute shared by all '''
         path = h.write_module('''
             from trader import SystemTrader
             class Bare(SystemTrader):
