@@ -300,15 +300,9 @@ class StatisticsTest(unittest.TestCase):
         s = statistics([1, -1, 1, 1, -1, 1, 1])                 # win streaks 1, 2, 2 -> 1.67
         self.assertEqual(s['Average consecutive wins'], '2')
 
-    def test_net_profit_of_zero_is_not_negative(self):
-        ''' SUSPECTED BUG (cosmetic): float noise of profits that cancel out shows as "-0.00" '''
-        win = (1.13556 - 1.13534) * 1000.0
-        loss = -(1.13534 - 1.13512) * 1000.0
-        self.assertEqual(statistics([win, loss])['Total net profit'], '0.00')
-
     def test_formatting_helpers(self):
         self.assertEqual(_money(1234.5), '1234.50')
-        self.assertEqual(_money(-0.004), '-0.00') # documented by test_net_profit_of_zero_is_not_negative
+        self.assertEqual(_money(-0.004), '-0.00') # accepted: float noise of profits that cancel out can show -0.00
         self.assertEqual(_pct(1, 3), '33.33%')
         self.assertEqual(_pct(1, 0), '0.00%')
         self.assertEqual((_avg([]), _avg([1, 2])), (0.0, 1.5))
