@@ -19,7 +19,7 @@ class BalanceWidget(QtWidgets.QWidget):
         """Called when simulation is initialized"""
         self.init_time = frame_data.time
         self.data_idx = frame_data.core_data_idx
-        self.start_idx = frame_data.core_data_idx
+        self.start_idx = max(frame_data.core_data_idx, 0) # -1 when start time is at or before the first bar
         self.update_data(frame_data)
 
     def update_data(self, frame_data):
@@ -150,7 +150,7 @@ class BalanceWidget(QtWidgets.QWidget):
                 if x > plot_rect.right(): 
                     continue
 
-                if x_idx < len(self.data):
+                if 0 <= x_idx <= self.data_idx: # only bars simulated so far - the axis spans at least 50 bars
                     date_val = self.data.Date[x_idx]
                     if isinstance(date_val, pd.Timestamp):
                         time_str = date_val.strftime('%H:%M\n%d-%m')

@@ -36,6 +36,7 @@ class UI(QMainWindow, Ui_MainWindow):
 
         # custom setup that cannot be done from QT designer
         self.horizontalLayout.addWidget(self.vis)
+        self.splitter.setCollapsible(self.splitter.indexOf(self.dataVlay), False) # else dragging it would squeeze the chart past its minimum height
         self.settingsToggled = True
 
         # Strategy tester tabs, same as MT4: Results | Graph | Report
@@ -77,6 +78,10 @@ class UI(QMainWindow, Ui_MainWindow):
     def update_tester_tabs(self, event, frame_data):
         for widget in self.tester_widgets:
             widget.update_data(frame_data)
+
+    def update_play_button(self):
+        ''' from simulator state - Play may have been pressed again before this signal arrived '''
+        self.playToggleButton.setIcon(self.icon_pause if self.sim.running else self.icon_play)
 
     @QtCore.pyqtSlot()
     def on_settingsToggleButton_clicked(self):

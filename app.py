@@ -53,6 +53,7 @@ class Communicate(QtCore.QObject):
     update_vis_signal = QtCore.pyqtSignal(threading.Event, FrameData)
     init_frame_signal = QtCore.pyqtSignal(FrameData)
     reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
+    run_ended_signal = QtCore.pyqtSignal() # simulation paused itself at stop time
     # add_plot_signal = QtCore.pyqtSignal(object, object)  # data_source, vis_params
 
 ''' End Class '''
@@ -61,7 +62,8 @@ class Communicate(QtCore.QObject):
 def runSim():
     start_time = pd.Timestamp('2019-1-3 00:00')
     stop_time = pd.Timestamp('2019-1-6 00:00')
-    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, timeframe=timeframe)
+    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, timeframe=timeframe,
+                        spread=0.0)
     sim.add_indicator(indicator_name='indicator_ex1', indicator='indicators/indicator_example1.py')
     sim.add_trader(trader_name='trader_ex1', trader='traders/trader_example1.py')
     # sim.start()
@@ -94,6 +96,7 @@ if __name__ == '__main__':
     comm.update_vis_signal.connect(ui.update_tester_tabs)
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
+    comm.run_ended_signal.connect(ui.update_play_button)
 
     runSim()
 

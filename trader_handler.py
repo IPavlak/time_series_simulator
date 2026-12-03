@@ -1,8 +1,7 @@
 from collections import OrderedDict
-from copy import deepcopy
 from typing import Dict
 from uuid import uuid4
-from inspect import getmembers, isclass
+from inspect import getmembers
 
 import pandas as pd
 import numpy as np
@@ -25,6 +24,7 @@ class TraderHandler:
         self.traders = OrderedDict()
         self.indicator_handler = indicator_handler
         self.start_balance = 10000.0
+        self.spread = 0.0
         self.account_balance = None # initialized at set_init_frame
         
 
@@ -38,20 +38,24 @@ class TraderHandler:
     def set_start_balance(self, balance):
         self.start_balance = balance
 
+    def set_spread(self, spread):
+        self.spread = spread
+        for trader in self.traders.values():
+            trader.spread = spread
+
     # TODO: check for circular dependencies
     def add_trader(self, trader_name: str, trader_module: str, trader_parameters: Dict):
         print("[TraderHandler] Adding trader '{}' from {}".format(trader_name, trader_module))
 
-        trader_def = self._get_trader_def(trader_module)
-        default_parameters = deepcopy(trader_def.parameters_def)
-        
-        # update default parameters with given parameters 
-        trader_def.parameters_def.update(trader_parameters)
-        trader_parameters = trader_def.parameters_def
+        trader_def = self._get_trader_def(trader_module) # raises if the module has no SystemTrader subclass
 
-        # if number of parameters have increased, that means that some parameters were not declared beforehand (invalid)
-        if len(trader_parameters) > len(default_parameters):
-            raise ValueError("[TraderHandler] Invalid parameters: ", set(trader_parameters) - set(default_parameters))
+        # only parameters declared by the module are valid
+        invalid_parameters = set(trader_parameters) - set(trader_def.parameters_def)
+        if invalid_parameters:
+            raise ValueError("[TraderHandler] Invalid parameters: ", invalid_parameters)
+
+        # given parameters override defaults - in a new dict, defaults may be shared (TraderDef.parameters_def)
+        trader_parameters = {**trader_def.parameters_def, **trader_parameters}
 
         depedency_indicators = []
         for dependency_name, dependency in trader_def.dependencies.items():
@@ -60,6 +64,7 @@ class TraderHandler:
             depedency_indicators.append( dependency_indicator )
 
         trader = trader_def.trader_class(trader_name, trader_parameters)
+        trader.spread = self.spread
         trader.set_depending_indicators(depedency_indicators)
         trader.init(self.data_idx)
 
@@ -110,7 +115,6 @@ class TraderHandler:
                 trader_def.dependencies = value
             elif name == 'parameters':
                 trader_def.parameters_def = value
-            if isclass(value) and value is not SystemTrader and issubclass(value, SystemTrader):
-                trader_def.trader_class = value
+        trader_def.trader_class = find_module_class(trader_module, SystemTrader)
 
         return trader_def

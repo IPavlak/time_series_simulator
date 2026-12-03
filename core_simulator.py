@@ -28,6 +28,7 @@ class Simulator:
         self.stop_time = None
         self.use_ticks = False
         self.tick_data_idx = -1
+        self.start_frame_time = None
         self.is_input_valid = False
         self.frame_data = FrameData()
 
@@ -61,18 +62,29 @@ class Simulator:
         self.control_event.clear()
 
     def step_forward(self):
-        if not self.running and self.frame_data.time <= self.stop_time:
-            self._update_frame_data()
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
-            self._draw_frame()
+        # may go past stop time, but not past the last bar of data
+        with self.lock: # sim thread may still be in the middle of a frame right after pause
+            if self._can_step() and self.frame_data.time < self.data[-1].Date:
+                self._update_frame_data()
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+                self._draw_frame()
 
     def step_backward(self):
-        if not self.running and self.frame_data.time >= self.start_time:
-            self._update_frame_data(step=-1)
-            self.indicator_handler.update(self.frame_data)
-            self.trader_handler.update(self.frame_data)
-            self._draw_frame()
+        # not before the start frame - traders that haven't run yet would trade on bars before start time
+        with self.lock:
+            if self._can_step() and self.frame_data.time > self.start_frame_time:
+                self._update_frame_data(step=-1)
+                self.indicator_handler.update(self.frame_data)
+                self.trader_handler.update(self.frame_data)
+                self._draw_frame()
+
+    def _can_step(self):
+        '''
+        Steps run on the UI thread. A frame the sim thread sent just before pause may not be drawn yet - waiting for it
+        here would block the UI thread that has to draw it, so the step is skipped instead.
+        '''
+        return self.is_input_valid and not self.running and self.frame_vis_event.is_set()
 
     def reset(self):
         if self.running:
@@ -88,14 +100,17 @@ class Simulator:
         Start time does not have to match any bar time exactly.
         '''
         self.frame_data.core_data_idx = self.data.get_idx(self.start_time, 'GREATER_OR_EQUAL') - 1
+        self.frame_data.time = self.data[max(self.frame_data.core_data_idx, 0)].Date
         if self.use_ticks:
             # last tick of the start bar, so the first step lands on the first tick of the next bar
             next_bar_time = self.data[self.frame_data.core_data_idx + 1].Date
             self.tick_data_idx = self.tick_data.get_idx(next_bar_time, 'GREATER_OR_EQUAL') - 1
-        self.frame_data.time = self.start_time
+            self.frame_data.time = self.tick_data[max(self.tick_data_idx, 0)].Date
         self.frame_data.curr_candle = None
+        self.start_frame_time = self.frame_data.time
 
-    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
+    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1,
+                        spread=0.0):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -109,10 +124,20 @@ class Simulator:
                 print('[Simulator] Start or stop time is invalid')
             elif interval < 0:
                 print('[Simulator] Interval parameter must be a positive number')
+            elif spread is None or spread < 0:
+                print('[Simulator] Spread must be zero or a positive number')
             elif use_ticks and timeframe == Timeframe.M1:
                 print('[Simulator] Ticks are only available for timeframes larger than M1 bars')
             else:
                 self._load_data(data_file, timeframe)
+
+                # at least one bar must open in [start_time, stop_time) - the first one is the first bar simulated;
+                # not so if start is after the last bar, stop is at or before the first bar, or the range is in a gap (weekend)
+                if (start_time > self.data[-1].Date
+                        or self.data[self.data.get_idx(start_time, 'GREATER_OR_EQUAL')].Date >= stop_time):
+                    print('[Simulator] Start or stop time is invalid: no bars between them')
+                    return
+
                 self._set_start_time(start_time)
                 self._set_stop_time(stop_time)
                 self._set_interval(interval)
@@ -127,6 +152,7 @@ class Simulator:
 
                 self.indicator_handler.set_init_frame(self.frame_data.core_data_idx)
                 self.trader_handler.set_start_balance(start_balance) # before set_init_frame, which fills balance history with it
+                self.trader_handler.set_spread(spread)
                 self.trader_handler.set_init_frame(self.frame_data.core_data_idx)
                 self._draw_init_frame()
                     
@@ -178,6 +204,12 @@ class Simulator:
             with self.lock:
                 if not self.running: # paused/stopped while waiting
                     continue
+                if self._is_last_frame():
+                    # rewind so Play starts over, but keep the last frame on screen
+                    self.control_event.clear()
+                    self.reset()
+                    self.comm.run_ended_signal.emit() # UI shows Play again
+                    continue
 
                 self._update_frame_data()
 
@@ -190,12 +222,11 @@ class Simulator:
             # print("loop time", time()-start_time)
             sleep( max(0.0, self.interval-(time()-start_time) ) )
 
-            if self.frame_data.core_data_idx+1 >= len(self.data) or self.data[self.frame_data.core_data_idx+1].Date >= self.stop_time:
-                if not self.use_ticks or (self.tick_data_idx+1 >= len(self.tick_data) or self.tick_data[self.tick_data_idx+1].Date >= self.stop_time):
-                    # rewind so Play starts over, but keep the last frame on screen
-                    with self.lock:
-                        self.control_event.clear()
-                        self.reset()
+
+    def _is_last_frame(self):
+        ''' Play ends here - no next frame before stop time, or no next frame at all '''
+        return ((self.frame_data.core_data_idx+1 >= len(self.data) or self.data[self.frame_data.core_data_idx+1].Date >= self.stop_time)
+                and (not self.use_ticks or self.tick_data_idx+1 >= len(self.tick_data) or self.tick_data[self.tick_data_idx+1].Date >= self.stop_time))
 
     def _draw_frame(self):
         self.frame_vis_event.wait()

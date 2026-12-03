@@ -115,9 +115,13 @@ def get_statistics(operations, start_balance):
                     ('consecutive losses (loss in money)', f'{len(most_losses)} ({_money(sum(most_losses))})')],
         ['Maximal', ('consecutive profit (count of wins)', f'{_money(sum(best))} ({len(best)})'),
                     ('consecutive loss (count of losses)', f'{_money(sum(worst))} ({len(worst)})')],
-        ['Average', ('consecutive wins', str(round(_avg([len(s) for s in win_streaks])))),
-                    ('consecutive losses', str(round(_avg([len(s) for s in loss_streaks]))))],
+        ['Average', ('consecutive wins', _round_half_up(_avg([len(s) for s in win_streaks]))),
+                    ('consecutive losses', _round_half_up(_avg([len(s) for s in loss_streaks])))],
     ]
+
+def _round_half_up(value):
+    ''' round() rounds half to even: 2.5 -> 2 but 3.5 -> 4 '''
+    return str(int(value + 0.5)) # value >= 0
 
 def _money(value):
     return f'{value:.2f}'
@@ -204,8 +208,12 @@ class ResultsWidget(QtWidgets.QTableView):
     def refresh(self):
         bar = self.verticalScrollBar()
         follow = bar.value() == bar.maximum()
-        if self.operations_model.set_operations(get_operations(self.trader_handler)) and follow:
-            self.scrollToBottom()
+        if self.operations_model.set_operations(get_operations(self.trader_handler)):
+            # ResizeToContents refits only when the layout changes - rows added as the tab opens (orders made while it
+            # was hidden) left time at the empty table's width ("20…") when no scroll bar appeared
+            self.resizeColumnToContents(1)
+            if follow:
+                self.scrollToBottom()
 
 
 class ReportWidget(QtWidgets.QTextBrowser):
@@ -278,13 +286,11 @@ class ReportWidget(QtWidgets.QTextBrowser):
             (escape(t.name) + ': ' if len(traders) > 1 else '') +
             ''.join(escape(f'{name}={value}; ') for name, value in t.input_parameters.items() if name != 'visualization')
             for t in traders)
-        spread = ', '.join(sorted({f'{t.spread:.5f}' for t in traders}))
-
         header = [('Symbol', escape(symbol)), ('Period', period), ('Model', model), ('Parameters', parameters)]
         rows = [None,
                 [('Bars in test', str(idx - self.start_idx))],
                 None,
-                [('Initial deposit', _money(trader_handler.start_balance)), '', ('Spread', spread)]]
+                [('Initial deposit', _money(trader_handler.start_balance)), '', ('Spread', f'{trader_handler.spread:.5f}')]]
         rows += get_statistics(get_operations(trader_handler), trader_handler.start_balance)
 
         html = [f'<style>td {{ padding-left: {self.pad}px; }} td.first {{ padding-left: {MIN_PAD}px; }}</style>', # gap before columns

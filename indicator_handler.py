@@ -1,8 +1,7 @@
 from collections import OrderedDict
-from copy import deepcopy
 from typing import Dict
 from uuid import uuid4
-from inspect import getmembers, isclass
+from inspect import getmembers
 
 import pandas as pd
 
@@ -31,16 +30,20 @@ class IndicatorHandler:
     def add_indicator(self, indicator_name: str, indicator_module: str, indicator_parameters: Dict):
         print("[IndicatorHandler] Adding indicator '{}' from {}".format(indicator_name, indicator_module))
 
-        indicator_def = self._get_indicator_def(indicator_module)
-        default_parameters = deepcopy(indicator_def.parameters_def)
-        
-        # update default parameters with given parameters 
-        indicator_def.parameters_def.update(indicator_parameters)
-        indicator_parameters = indicator_def.parameters_def
+        indicator_def = self._get_indicator_def(indicator_module) # raises if the module has no SystemIndicator subclass
 
-        # if number of parameters have increased, that means that some parameters were not declared beforehand (invalid)
-        if len(indicator_parameters) > len(default_parameters):
-            raise ValueError("[IndicatorHandler] Invalid parameters: ", set(indicator_parameters) - set(default_parameters))
+        # checked here, before dependencies are added - otherwise it fails only on the first frame (in the sim thread)
+        indicator_class = indicator_def.indicator_class
+        if indicator_class.calculate is SystemIndicator.calculate:
+            raise ValueError("[IndicatorHandler] Indicator '{}' does not define calculate()".format(indicator_name))
+
+        # only parameters declared by the module are valid
+        invalid_parameters = set(indicator_parameters) - set(indicator_def.parameters_def)
+        if invalid_parameters:
+            raise ValueError("[IndicatorHandler] Invalid parameters: ", invalid_parameters)
+
+        # given parameters override defaults - in a new dict, defaults may be shared (IndicatorDef.parameters_def)
+        indicator_parameters = {**indicator_def.parameters_def, **indicator_parameters}
 
         depedency_indicators = []
         for dependency_name, dependency in indicator_def.dependencies.items():
@@ -79,7 +82,6 @@ class IndicatorHandler:
                 indicator_def.dependencies = value
             elif name == 'parameters':
                 indicator_def.parameters_def = value
-            if isclass(value) and value is not SystemIndicator and issubclass(value, SystemIndicator):
-                indicator_def.indicator_class = value
+        indicator_def.indicator_class = find_module_class(indicator_module, SystemIndicator)
 
         return indicator_def

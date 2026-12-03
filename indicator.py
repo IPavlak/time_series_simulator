@@ -30,10 +30,10 @@ class SystemIndicator(DataSourceInteraface):
         self.depending_indicators = None
 
     def __getitem__(self, item):
-        if type(item) != int:
+        if not isinstance(item, (int, np.integer)):
             print("[{}][SytemIndicator] Unsupported subscript type: {} (only integer is allowed).".format(self.name, type(item)))
         else:
-            return self.output[self.data_idx - item]
+            return self.output[self.data_idx - item, 0] # a number, output is a column
 
     def set_user_parameters(self, parameters: Dict):
         update_from_dict(self.parameters, parameters)
@@ -69,11 +69,10 @@ class SystemIndicator(DataSourceInteraface):
             self.output[i] = np.nan
 
     def update(self, input_data, data_idx):
+        if not self.parameters.PERSIST:
+            self.reset_last_output(self.data_idx) # previous frame's outputs - data_idx still points to its bar
         self.data_idx = data_idx
 
-        if not self.parameters.PERSIST:
-            self.reset_last_output(self.data_idx)
-        
         output = self.calculate(input_data)
         for i in range(len(output)):
             self.output[self.data_idx-i] = output[i]
@@ -92,4 +91,6 @@ class SystemIndicator(DataSourceInteraface):
         return []
     
     def calculate(self, data) -> List[Number]:
-        print("[{}][SystemIndicator] Calculate function not provided, cannot proceed." % self.name)
+        print("[{}][SystemIndicator] Calculate function not provided, cannot proceed.".format(self.name))
+        return []
+    

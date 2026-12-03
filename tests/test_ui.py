@@ -1,0 +1,555 @@
+'''
+UI: main window wired the same way app.py does it, chart (Visualization) and Graph tab (BalanceWidget).
+Runs on the offscreen Qt platform, simulation thread and queued signals included.
+'''
+import contextlib
+import re
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import pandas as pd
+from PyQt5 import QtCore, QtGui, QtWidgets
+from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
+
+from tests import helpers as h
+
+h.qapp()
+import data_manager as dm  # noqa: E402
+from data_manager import Timeframe  # noqa: E402
+from utils import FrameData  # noqa: E402
+from tests.test_report_widgets import data_file as scenario_file, PLAN, STATISTICS, report_values, results_rows  # noqa: E402
+
+START, STOP = pd.Timestamp('2019-01-03 10:00'), pd.Timestamp('2019-01-03 15:00')
+
+
+def build_app(data_file=None, start=START, stop=STOP, use_ticks=False, indicators=(), traders=(), interval=0.0,
+              size=(1200, 800)):
+    ''' Same objects and signal connections as app.py's __main__ '''
+    from app import Communicate
+    from core_simulator import Simulator
+    from visualizations import Visualization
+    from ui.main_win_backend import UI
+
+    vis = Visualization()
+    comm = Communicate()
+    comm.update_vis_signal.connect(vis.update_frame)
+    comm.init_frame_signal.connect(vis.set_init_frame)
+    comm.reset_frame_signal.connect(vis.set_init_frame, QtCore.Qt.QueuedConnection)
+    with h.quiet():
+        sim = Simulator(comm, vis, 1.2)
+    ui = UI(sim, vis)
+    comm.update_vis_signal.connect(ui.update_tester_tabs)
+    comm.init_frame_signal.connect(ui.init_tester_tabs)
+    comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
+    comm.run_ended_signal.connect(ui.update_play_button)
+    with h.quiet():
+        sim.setup_simulator(data_file or h.ramp_csv(), pd.Timestamp(start), pd.Timestamp(stop), interval=interval,
+                            start_balance=10000.0, use_ticks=use_ticks, timeframe=Timeframe.H1)
+        for name, path, params in indicators:
+            sim.add_indicator(name, path, params)
+        for name, path, params in traders:
+            sim.add_trader(name, path, params)
+    ui.resize(*size)
+    ui.show()
+    h.process_events()
+    return SimpleNamespace(ui=ui, sim=sim, vis=vis, comm=comm)
+
+
+def visible_candles(vis):
+    ''' {bar index: (open, high, low, close)} of candles shown on the chart '''
+    return {int(round(item.pos().x())): (item.open, item.high, item.low, item.close)
+            for item in vis.candle_pool if item.isVisible()}
+
+
+@contextlib.contextmanager
+def drawn_time_labels():
+    ''' (time, date) of time-axis labels painted meanwhile - each is drawn as two lines, 'HH:MM' then 'dd-mm' '''
+    texts, labels = [], []
+    draw_text = QtGui.QPainter.drawText
+    def record(painter, *args):
+        texts.append(args[-1])
+        return draw_text(painter, *args)
+    with mock.patch.object(QtGui.QPainter, 'drawText', record):
+        yield labels
+    labels.extend((t, d) for t, d in zip(texts, texts[1:]) if re.fullmatch(r'\d\d:\d\d', t) and re.fullmatch(r'\d\d-\d\d', d))
+
+
+def bar_labels(first, last):
+    ''' time labels of bars first..last (both included) '''
+    return {(dm.data[i].Date.strftime('%H:%M'), dm.data[i].Date.strftime('%d-%m')) for i in range(first, last + 1)}
+
+
+def path_items(vis):
+    return [item for item in vis.scene.items() if isinstance(item, QtWidgets.QGraphicsPathItem)]
+
+
+def drawn_paths(vis):
+    return [item for item in path_items(vis) if not item.path().isEmpty()]
+
+
+def icon_is(button, icon):
+    return button.icon().cacheKey() == icon.cacheKey()
+
+
+class AppTestCase(h.TestCase):
+    def tearDown(self):
+        app = getattr(self, 'app', None)
+        if app:
+            app.sim.pause()
+            app.ui.close()
+            app.ui.deleteLater()
+            h.process_events()
+
+    def step(self, n=1, backward=False):
+        button = self.app.ui.backwardButton if backward else self.app.ui.forwardButton
+        with h.quiet():
+            for _ in range(n):
+                QTest.mouseClick(button, Qt.LeftButton)
+        h.process_events()
+
+    def play_to_end(self, timeout=20):
+        sim = self.app.sim
+        with h.quiet():
+            QTest.mouseClick(self.app.ui.playToggleButton, Qt.LeftButton)
+            self.assertTrue(sim.running)
+            h.wait_for(lambda: not sim.running, timeout=timeout, process_qt=True)
+            h.process_events(50)
+        self.assertFalse(sim.running)
+
+
+class MainWindowTest(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', {})],
+                             traders=[('ex', 'traders/trader_example1.py', {})])
+        self.ui = self.app.ui
+
+    def test_tester_tabs(self):
+        tabs = self.ui.settingTabs
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ['Results', 'Graph', 'Report'])
+        self.assertEqual(tabs.tabText(tabs.currentIndex()), 'Graph')
+        self.assertIs(tabs.widget(0).layout().itemAt(0).widget(), self.ui.results_widget)
+        self.assertIs(self.ui.tab.layout().itemAt(0).widget(), self.ui.balance_widget)
+        self.assertIs(self.ui.tab_2.layout().itemAt(0).widget(), self.ui.report_widget)
+
+    def test_chart_is_in_the_window(self):
+        self.assertIs(self.app.vis.parent(), self.ui.dataVis)
+        self.assertTrue(self.app.vis.isVisible())
+        self.assertGreater(self.app.vis.viewport().height(), 100)
+
+    def test_buttons(self):
+        ui = self.ui
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_play))
+        self.assertTrue(icon_is(ui.stopButton, ui.icon_stop))
+        self.assertTrue(icon_is(ui.forwardButton, ui.icon_forward))
+        self.assertTrue(icon_is(ui.backwardButton, ui.icon_backward))
+        self.assertTrue(icon_is(ui.settingsToggleButton, ui.icon_down))
+        shortcuts = {b.objectName(): b.shortcut().toString() for b in
+                     (ui.playToggleButton, ui.forwardButton, ui.backwardButton, ui.stopButton)}
+        self.assertEqual(shortcuts, {'playToggleButton': 'Space', 'forwardButton': 'Right',
+                                     'backwardButton': 'Left', 'stopButton': 'Ctrl+R'})
+        for b in (ui.playToggleButton, ui.forwardButton, ui.backwardButton, ui.stopButton):
+            self.assertEqual(b.focusPolicy(), Qt.NoFocus, b.objectName()) # Space must not press a focused button
+
+    def test_initial_frame_on_screen(self):
+        start_idx = self.app.sim.frame_data.core_data_idx
+        candles = visible_candles(self.app.vis)
+        self.assertEqual(max(candles), start_idx)
+        self.assertEqual(sorted(candles), list(range(min(candles), start_idx + 1)))
+        bar = dm.data[start_idx]
+        self.assertEqual(candles[start_idx], (bar.Open, bar.High, bar.Low, bar.Close))
+        self.assertEqual(self.ui.balance_widget.start_idx, start_idx)
+        self.assertEqual(self.ui.report_widget.start_idx, start_idx)
+
+    def test_step_buttons(self):
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.step(3)
+        self.assertEqual(self.app.vis.frame_idx, start_idx + 3)
+        self.assertEqual(max(visible_candles(self.app.vis)), start_idx + 3)
+        self.step(backward=True)
+        self.assertEqual(self.app.vis.frame_idx, start_idx + 2)
+        self.assertEqual(max(visible_candles(self.app.vis)), start_idx + 2)
+        self.assertEqual(self.ui.balance_widget.data_idx, start_idx + 2)
+
+    def test_play_pause_button(self):
+        ui, sim = self.ui, self.app.sim
+        sim.interval = 0.05
+        QTest.mouseClick(ui.playToggleButton, Qt.LeftButton)
+        self.assertTrue(sim.running)
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_pause))
+        h.wait_for(lambda: self.app.vis.frame_idx > sim.frame_data.core_data_idx - 5, timeout=5, process_qt=True)
+        QTest.mouseClick(ui.playToggleButton, Qt.LeftButton)
+        self.assertFalse(sim.running)
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_play))
+
+    def test_stop_button(self):
+        ui, sim = self.ui, self.app.sim
+        start_idx = sim.frame_data.core_data_idx
+        self.step(3)
+        QTest.mouseClick(ui.playToggleButton, Qt.LeftButton)
+        with h.quiet():
+            QTest.mouseClick(ui.stopButton, Qt.LeftButton)
+        h.process_events(50)
+        self.assertFalse(sim.running)
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_play))
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx)
+        self.assertEqual(self.app.vis.frame_idx, start_idx) # reset frame drawn after frames already queued
+        self.assertEqual(max(visible_candles(self.app.vis)), start_idx)
+        self.assertEqual(ui.report_widget.start_idx, start_idx)
+
+    def test_keyboard_shortcuts_work_with_focus_in_tabs(self):
+        ui, sim = self.ui, self.app.sim
+        ui.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(ui, 2000))
+        start_idx = sim.frame_data.core_data_idx
+        ui.settingTabs.setCurrentWidget(ui.results_tab)
+        ui.results_widget.setFocus()
+        with h.quiet():
+            QTest.keyClick(ui.results_widget, Qt.Key_Right)
+            h.process_events(250) # shortcut "animates" the click
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx + 1)
+        ui.settingTabs.setCurrentWidget(ui.tab_2)
+        ui.report_widget.setFocus()
+        with h.quiet():
+            QTest.keyClick(ui.report_widget, Qt.Key_Right)
+            h.process_events(250)
+            QTest.keyClick(ui.report_widget, Qt.Key_Left)
+            h.process_events(250)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx + 1)
+        sim.interval = 0.05
+        with h.quiet():
+            QTest.keyClick(ui.report_widget, Qt.Key_Space)
+            h.process_events(250)
+        self.assertTrue(sim.running)
+        with h.quiet():
+            QTest.keyClick(ui.report_widget, Qt.Key_R, Qt.ControlModifier)
+            h.process_events(250)
+        self.assertFalse(sim.running)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx)
+
+    def test_settings_toggle_collapses_and_restores_tabs(self):
+        ui = self.ui
+        height = ui.settingsHlay.maximumHeight()
+        QTest.mouseClick(ui.settingsToggleButton, Qt.LeftButton)
+        h.process_events()
+        self.assertEqual(ui.settingsHlay.maximumHeight(), ui.settingTabs.tabBar().height())
+        self.assertTrue(icon_is(ui.settingsToggleButton, ui.icon_up))
+        QTest.mouseClick(ui.settingsToggleButton, Qt.LeftButton)
+        h.process_events()
+        self.assertEqual(ui.settingsHlay.maximumHeight(), height)
+        self.assertTrue(icon_is(ui.settingsToggleButton, ui.icon_down))
+
+    def test_play_to_end(self):
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.play_to_end()
+        last = dm.data.get_idx(STOP - pd.Timedelta(hours=1))
+        self.assertEqual(self.app.vis.frame_idx, last) # last frame stays on screen
+        self.assertEqual(self.app.sim.frame_data.core_data_idx, start_idx) # Play would start over
+        self.assertEqual(self.ui.balance_widget.data_idx, last)
+
+    def test_play_button_icon_after_end(self):
+        ''' simulator pauses itself at stop time - the button used to keep the pause icon '''
+        self.play_to_end()
+        self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_play))
+        self.app.sim.interval = 0.05
+        QTest.mouseClick(self.ui.playToggleButton, Qt.LeftButton) # Play again
+        self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_pause))
+        self.ui.update_play_button() # a late run-ended signal must not undo it
+        self.assertTrue(icon_is(self.ui.playToggleButton, self.ui.icon_pause))
+
+    def test_tester_tabs_follow_simulation(self):
+        ui = self.ui
+        for tab in (ui.results_tab, ui.tab_2, ui.tab):
+            ui.settingTabs.setCurrentWidget(tab)
+            self.step(1)
+        ui.settingTabs.setCurrentWidget(ui.tab_2)
+        h.process_events()
+        self.assertEqual(report_values(ui.report_widget)['Bars in test'], '3')
+        ui.settingTabs.setCurrentWidget(ui.results_tab)
+        h.process_events()
+        self.assertEqual(len(results_rows(ui.results_widget)), sum(
+            1 + (o.status.name in ('CLOSED', 'DELETED')) for t in self.app.sim.trader_handler.traders.values()
+            for o in t.orders.values()))
+
+    def test_chart_keeps_drawing_after_its_pane_was_collapsed(self):
+        ''' _update_view returns early for a viewport lower than 20 px without clearing _updating_view, so a chart
+            squeezed that small never updated again - the chart now has a minimum height the splitter can't go past '''
+        vis, splitter = self.app.vis, self.ui.splitter
+        sizes = splitter.sizes()
+        splitter.setSizes([0, sum(sizes)])
+        h.process_events()
+        self.assertGreaterEqual(vis.viewport().height(), 20)
+        splitter.setSizes(sizes)
+        h.process_events()
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.step(2)
+        self.assertFalse(vis._updating_view)
+        self.assertEqual(max(visible_candles(vis)), start_idx + 2)
+
+    def test_chart_keeps_drawing_after_window_was_shrunk(self):
+        size = self.ui.size()
+        self.ui.resize(300, 60) # window can't get smaller than the chart's minimum height allows
+        h.process_events()
+        self.assertGreaterEqual(self.app.vis.viewport().height(), 20)
+        self.ui.resize(size)
+        h.process_events()
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.step(2)
+        self.assertFalse(self.app.vis._updating_view)
+        self.assertEqual(max(visible_candles(self.app.vis)), start_idx + 2)
+
+
+class ScenarioUiTest(AppTestCase):
+    ''' scripted trades from test_report_widgets through the whole UI '''
+
+    def test_report_results_and_graph_after_play(self):
+        self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
+                             traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+        ui = self.app.ui
+        ui.settingTabs.setCurrentWidget(ui.tab_2) # Report visible while playing
+        self.play_to_end()
+        values = report_values(ui.report_widget)
+        self.assertEqual({k: values[k] for k in STATISTICS}, STATISTICS)
+        self.assertEqual(values['Bars in test'], '11')
+        ui.settingTabs.setCurrentWidget(ui.results_tab)
+        h.process_events()
+        self.assertEqual(len(results_rows(ui.results_widget)), 15)
+        self.assertEqual(ui.balance_widget.balance[-1], 9995.0)
+        self.assertEqual(len(ui.balance_widget.balance), self.app.vis.frame_idx + 1)
+
+    def test_results_time_column_fits_when_tab_is_first_opened(self):
+        ''' orders made while the Results tab was hidden (app starts on Graph): opening it used to show the Time column
+            at its empty-table width ("20…") until the widget was resized - when too few rows for a scroll bar '''
+        self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
+                             traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+        ui = self.app.ui
+        results = ui.results_widget
+        self.step(2)
+        ui.settingTabs.setCurrentWidget(ui.results_tab)
+        h.process_events(100)
+        self.assertEqual(results.model().rowCount(), 2)
+        self.assertGreaterEqual(results.horizontalHeader().sectionSize(1), results.sizeHintForColumn(1))
+        self.step(1)
+        h.process_events(100)
+        self.assertGreaterEqual(results.horizontalHeader().sectionSize(1), results.sizeHintForColumn(1))
+        self.assertEqual(results.horizontalHeader().sectionResizeMode(1), QtWidgets.QHeaderView.ResizeToContents)
+
+    def test_deleted_pending_order_line_disappears(self):
+        ''' QtPlotter used to update only as many path items as get_data returned columns - when an order dropped out
+            (pending order deleted, order closed before the visible bars) its old line stayed on the chart '''
+        plan = {'2019-01-03 07:00': [('SELL_STOP', 1000.0, 1.1100, 1.0900, 1.1000)], '2019-01-03 08:00': [('close', 0)]}
+        self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
+                             traders=[('alpha', h.scripted_trader_file(), {'plan': plan})])
+        self.step(7)
+        self.assertEqual(len(drawn_paths(self.app.vis)), 1) # flat line at strike
+        self.step(2)
+        trader, = self.app.sim.trader_handler.traders.values()
+        self.assertEqual(trader.pending_orders, [])
+        self.assertEqual(drawn_paths(self.app.vis), [])
+
+
+class IndicatorPlotTest(AppTestCase):
+    def test_indicator_line_follows_frames(self):
+        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', {})])
+        self.step(2)
+        path, = drawn_paths(self.app.vis)
+        last = path.path().elementAt(path.path().elementCount() - 1)
+        idx = self.app.vis.frame_idx
+        self.assertEqual((last.x, last.y), (idx, dm.data[idx].Close))
+
+    def test_second_indicator_does_not_leave_a_frozen_line(self):
+        ''' add_indicator redraws the initial frame with reset=True, and Visualization used to handle reset by
+            forgetting plotters' path items (p.paths = []) while they stayed drawn in the scene '''
+        self.app = build_app(indicators=[('a', 'indicators/indicator_example1.py', {}),
+                                         ('b', 'indicators/indicator_example1.py', {})])
+        self.step(2)
+        self.assertEqual(len(path_items(self.app.vis)), 2)
+
+
+class TickChartTest(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app = build_app(use_ticks=True)
+
+    def test_current_candle_is_built_from_ticks(self):
+        self.step(30)
+        vis, f = self.app.vis, self.app.sim.frame_data
+        c = f.curr_candle
+        self.assertEqual(visible_candles(vis)[f.core_data_idx], (c.Open, c.High, c.Low, c.Close))
+        o, hi, lo, cl = h.ramp_candle('2019-01-03 10:00', '2019-01-03 10:29')
+        self.assertAlmostEqual(c.Close, cl)
+        self.assertAlmostEqual(c.High, hi)
+
+
+class VisualizationTest(h.TestCase):
+    def setUp(self):
+        super().setUp()
+        from visualizations import Visualization
+        h.load_ramp()
+        self.vis = Visualization()
+        self.vis.resize(800, 500)
+        self.vis.show()
+        h.process_events()
+
+    def tearDown(self):
+        self.vis.close()
+        self.vis.deleteLater()
+
+    def frame(self, idx, reset=False, candle=None):
+        f = FrameData()
+        f.core_data_idx, f.time, f.curr_candle, f.reset = idx, dm.data[idx].Date, candle, reset
+        return f
+
+    def test_update_frame_draws_bars_up_to_frame_and_signals_done(self):
+        done = threading.Event()
+        self.vis.update_frame(done, self.frame(60))
+        self.assertTrue(done.is_set())
+        candles = visible_candles(self.vis)
+        self.assertEqual(max(candles), 60)
+        self.assertEqual(sorted(candles), list(range(min(candles), 61)))
+        bar = dm.data[60]
+        self.assertEqual(candles[60], (bar.Open, bar.High, bar.Low, bar.Close))
+
+    def test_y_range_fits_visible_bars(self):
+        self.vis.update_frame(None, self.frame(60))
+        candles = visible_candles(self.vis)
+        rect = self.vis.sceneRect()
+        self.assertAlmostEqual(rect.top(), min(c[2] for c in candles.values()))
+        self.assertAlmostEqual(rect.bottom(), max(c[1] for c in candles.values()))
+
+    def test_going_back_hides_later_bars(self):
+        self.vis.update_frame(None, self.frame(60))
+        self.vis.update_frame(None, self.frame(50, reset=True))
+        self.assertEqual(max(visible_candles(self.vis)), 50)
+
+    def test_crosshair_toggles_with_middle_button(self):
+        self.vis.set_init_frame(self.frame(60))
+        QTest.mouseClick(self.vis.viewport(), Qt.MiddleButton, pos=QtCore.QPoint(100, 100))
+        self.assertTrue(self.vis.crosshair_enabled)
+        self.assertTrue(self.vis.hasMouseTracking())
+        QTest.mouseMove(self.vis.viewport(), QtCore.QPoint(150, 120))
+        self.vis.axis_overlay.grab() # paints crosshair labels
+        QTest.mouseClick(self.vis.viewport(), Qt.MiddleButton, pos=QtCore.QPoint(100, 100))
+        self.assertFalse(self.vis.crosshair_enabled)
+
+    def wheel(self, delta, modifiers=Qt.NoModifier):
+        pos = QtCore.QPointF(100, 100)
+        self.vis.wheelEvent(QtGui.QWheelEvent(pos, pos, QtCore.QPoint(0, 0), QtCore.QPoint(0, delta), Qt.NoButton,
+                                              modifiers, Qt.NoScrollPhase, False))
+
+    def test_ctrl_wheel_zooms_within_limits(self):
+        self.vis.set_init_frame(self.frame(100))
+        density = self.vis.bars_per_inch
+        self.wheel(120, Qt.ControlModifier)
+        self.assertLess(self.vis.bars_per_inch, density)
+        for _ in range(100):
+            self.wheel(120, Qt.ControlModifier)
+        self.assertEqual(self.vis.bars_per_inch, 1.0)
+        for _ in range(100):
+            self.wheel(-120, Qt.ControlModifier)
+        self.assertEqual(self.vis.bars_per_inch, 100.0)
+        self.assertGreater(len(visible_candles(self.vis)), 100) # zoomed out - all bars up to frame shown
+        self.assertEqual(max(visible_candles(self.vis)), 100)
+
+    def test_wheel_pans_back_in_history(self):
+        self.vis.set_init_frame(self.frame(110))
+        self.wheel(600) # wheel up = towards older bars
+        h.process_events()
+        self.assertLess(max(visible_candles(self.vis)), 110)
+
+    def test_grid_lines_are_within_view(self):
+        self.vis.set_init_frame(self.frame(60))
+        x_lines, y_lines = self.vis.calculate_grid_lines()
+        visible = self.vis.mapToScene(self.vis.viewport().rect()).boundingRect()
+        self.assertTrue(x_lines and y_lines)
+        self.assertTrue(all(visible.left() <= x <= visible.right() for x in x_lines))
+        self.assertTrue(all(min(visible.top(), visible.bottom()) - 1e-9 <= y <= max(visible.top(), visible.bottom()) + 1e-9
+                            for y in y_lines))
+
+    def test_time_labels_only_for_bars_up_to_frame(self):
+        ''' grid lines in the empty margin right of the last candle have no label - it would be a time of a future bar '''
+        self.vis.set_init_frame(self.frame(60))
+        x_lines, _ = self.vis.calculate_grid_lines()
+        self.assertGreater(max(x_lines), 60) # there is a grid line in the margin
+        with drawn_time_labels() as labels:
+            self.vis.grab()
+        self.assertTrue(labels)
+        self.assertLessEqual(set(labels), bar_labels(0, 60))
+
+    def test_paints_without_errors(self):
+        self.vis.set_init_frame(self.frame(60))
+        image = self.vis.grab().toImage()
+        self.assertFalse(image.isNull())
+        colors = {image.pixelColor(x, y).name() for x in range(0, image.width(), 7) for y in range(0, image.height(), 7)}
+        self.assertIn('#000000', colors) # candles / labels drawn
+
+
+class BalanceWidgetTest(h.TestCase):
+    def setUp(self):
+        super().setUp()
+        from ui.balance_vis import BalanceWidget
+        self.BalanceWidget = BalanceWidget
+
+    def widget_for(self, sim):
+        w = self.BalanceWidget(sim.trader_handler, None)
+        w.resize(600, 250)
+        w.set_init_frame(sim.comm.init_frame_signal.emitted[-1][0])
+        w.show()
+        return w
+
+    def blue_pixels(self, widget):
+        image = widget.grab().toImage()
+        return sum(image.pixelColor(x, y).name() == '#0000ff' for x in range(image.width()) for y in range(0, image.height(), 2))
+
+    def test_follows_balance(self):
+        from tests.test_report_widgets import scenario_sim, play
+        sim = scenario_sim()
+        w = self.widget_for(sim)
+        play(sim, [w], 11)
+        self.assertEqual(w.start_idx, 0)
+        self.assertEqual(w.data_idx, 11)
+        self.assertEqual(list(w.balance), [10000.0] * 4 + [9997.0] * 2 + [9991.0] + [9989.0] * 3 + [9995.0] * 2)
+        self.assertGreater(self.blue_pixels(w), 50)
+        w.close()
+
+    def test_flat_balance_and_single_point(self):
+        sim = h.make_sim()
+        w = self.widget_for(sim)
+        self.assertEqual(self.blue_pixels(w), 0) # one point - nothing to draw, no error
+        h.step(sim, 3)
+        w.update_data(sim.comm.frames()[-1])
+        self.assertGreater(self.blue_pixels(w), 20)
+        w.close()
+
+    def test_start_at_first_bar_of_data(self):
+        ''' start frame index is -1 (no bar before start) - used as start index it gave balance[-1:], one point, and
+            the time axis KeyError (data.Date[-1]) '''
+        sim = h.make_sim(start=h.RAMP_START, stop=h.RAMP_START + pd.Timedelta(hours=10))
+        self.assertEqual(sim.frame_data.core_data_idx, -1)
+        w = self.widget_for(sim)
+        self.assertEqual(w.start_idx, 0)
+        h.step(sim, 5)
+        w.update_data(sim.comm.frames()[-1])
+        self.assertEqual(len(w.balance[w.start_idx:]), 5) # bars 0..4
+        with drawn_time_labels() as labels:
+            self.assertGreater(self.blue_pixels(w), 20)
+        self.assertEqual(labels, [('00:00', '02-01')])
+        w.close()
+
+    def test_time_labels_only_for_bars_up_to_frame(self):
+        ''' axis spans at least 50 bars - labels past the current bar would be times of future bars '''
+        sim = h.make_sim()
+        w = self.widget_for(sim)
+        h.step(sim, 3)
+        w.update_data(sim.comm.frames()[-1])
+        with drawn_time_labels() as labels:
+            w.grab()
+        self.assertTrue(labels)
+        self.assertLessEqual(set(labels), bar_labels(w.start_idx, w.data_idx))
+
+
+if __name__ == '__main__':
+    unittest.main()

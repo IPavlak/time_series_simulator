@@ -129,6 +129,14 @@ class QtPlotter:
             
             self.paths[i].setPath(path)
 
+        # fewer lines than last time (order deleted or out of view) - empty the rest, kept for reuse
+        for path_item in self.paths[data.shape[1]:]:
+            path_item.setPath(QPainterPath())
+
+    def clear(self):
+        for path_item in self.paths:
+            path_item.setPath(QPainterPath())
+
     def get_plots(self):
         return self.paths
 
@@ -162,7 +170,7 @@ class AxisOverlay(QtWidgets.QWidget):
         # Ensure data is available
         if view.data is not None and len(view.data) > 0:
             for i in x_lines:
-                if 0 <= i < len(view.data):
+                if 0 <= i <= view.frame_idx: # only bars simulated so far - nothing in the empty margin right of the last candle
                     # Map X (scene) to viewport X
                     view_pt = view.mapFromScene(QPointF(i, 0))
                     # Convert to widget coords (viewport is offset in widget)
@@ -292,7 +300,11 @@ class Visualization(QGraphicsView):
         
         # Reserve space for axes (Right for Price, Bottom for Time)
         self.setViewportMargins(0, 0, 60, 40)
-        
+
+        # _update_view can't fit prices in a viewport lower than 20 px - keep the chart well above that
+        # (the main window can't get smaller than this either)
+        self.setMinimumHeight(150)
+
         self.axis_overlay = AxisOverlay(self)
         
         self._updating_view = False
@@ -451,7 +463,7 @@ class Visualization(QGraphicsView):
             for item in self.candle_pool:
                 item.setVisible(False)
             for p in self.plotters:
-                p.paths = [] 
+                p.clear() # forgetting path items (p.paths = []) would leave them drawn in the scene
         
         # Cache current candle for high-speed access
         if frame_data.curr_candle:

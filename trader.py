@@ -11,10 +11,15 @@ import data_manager as dm
 from visualizations import DataSourceInteraface, VisualizationParams
 from utils import *
 
+def _line(color):
+    params = VisualizationParams()
+    params.COLOR = color
+    return params
+
 class CommonParams:
     # PRICE_TYPE = 'Price Type'
     PERSIST = True
-    visualization = [VisualizationParams()]
+    visualization = [_line('Blue'), _line('Red')] # buy, sell - trader's 'visualization' parameter updates them by position
 
 class OrderType(Enum):
     UNDEFINED = -1
@@ -206,7 +211,7 @@ class SystemTrader():
         return deepcopy(order)
 
     def close_order(self, id):
-        order = self.orders[id]
+        order = self.orders.get(id, Order()) # unknown id (-1 of a rejected order) - uninitialized order
         if order.status == OrderStatus.UNINITIALIZED:
             print("[{}][SystemTrader] Trying to close uninitialized order: id='{}'".format(self.name, id))
         elif order.status == OrderStatus.DELETED:
@@ -280,16 +285,10 @@ class SystemTrader():
             return price <= order.open_price + self.spread
 
     def get_last_order(self):
-        time = None
-        last_order = Order()
-        for order in self.orders.values():
-            if time is None or order.status == OrderStatus.CLOSED and time > order.close_time:
-                time = order.close_time
-                last_order = order
-            elif time is None or order.status == OrderStatus.ACTIVE and time > order.open_time:
-                time = order.open_time
-                last_order = order
-        return last_order
+        ''' Order opened or closed most recently (active by open time, closed by close time), Order() if there is none '''
+        orders = [order for order in self.orders.values() if order.status in (OrderStatus.ACTIVE, OrderStatus.CLOSED)]
+        return max(orders, key=lambda order: order.close_time if order.status == OrderStatus.CLOSED else order.open_time,
+                   default=Order())
     
     def update_profit(self, data_idx):
         profit = self.get_profit(data_idx)
