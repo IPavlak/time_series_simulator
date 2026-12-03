@@ -84,6 +84,42 @@ class IndicatorHandlerTest(h.TestCase):
         self.handler.update(frame_at(41))
         self.assertAlmostEqual(float(ind.output[41, 0]), self.data[41].Close * 2)
 
+    def test_own_class_is_used_not_an_imported_base(self):
+        ''' imported SmaBase sorts after MyIndicator - it used to be picked, running its calculate() instead '''
+        base = h.write_module('''
+            from indicator import SystemIndicator
+            class SmaBase(SystemIndicator):
+                def calculate(self, data):
+                    return [data[0].Close]
+        ''', name='sma_base')
+        path = h.write_module(f'''
+            from utils import import_module
+            SmaBase = import_module({base!r}).SmaBase
+            parameters = {{}}
+            class MyIndicator(SmaBase):
+                def calculate(self, data):
+                    return [data[0].Close * 3]
+        ''')
+        ind = self.add('mine', path=path)
+        self.assertEqual(type(ind).__name__, 'MyIndicator')
+        self.handler.update(frame_at(41))
+        self.assertAlmostEqual(float(ind.output[41, 0]), self.data[41].Close * 3)
+
+    def test_two_indicator_classes_are_rejected(self):
+        path = h.write_module(f'''
+            from indicator import SystemIndicator
+            dependencies = {{'base': {{'indicator': {self.path!r}, 'parameters': {{}}}}}}
+            class Zeta(SystemIndicator):
+                def calculate(self, data):
+                    return [1.0]
+            class Alpha(SystemIndicator):
+                def calculate(self, data):
+                    return [2.0]
+        ''')
+        with self.assertRaisesRegex(ValueError, 'More than one SystemIndicator subclass .*: Alpha, Zeta'):
+            self.add('two', path=path)
+        self.assertEqual(len(self.handler.indicators), 0) # dependency not added either
+
     def test_rejected_parameters_do_not_leak_to_next_indicator(self):
         ''' for a module without `parameters`, defaults are IndicatorDef.parameters_def - a class attribute shared by all '''
         path = h.write_module('''
@@ -214,6 +250,44 @@ class TraderHandlerTest(h.TestCase):
         self.assertEqual(t.param1, 'default_value1')
         self.assertEqual(t.get_buy_vis_params()[0].COLOR, 'Blue')
         self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Red')
+
+    def test_module_without_trader_class_is_rejected(self):
+        ''' used to fail with "'NoneType' object is not callable" after its dependency indicators were added '''
+        path = h.write_module(f'''
+            from trader import SystemTrader
+            dependencies = {{'close': {{'indicator': {h.recording_indicator_file()!r}, 'parameters': {{}}}}}}
+            class MyTrader:
+                pass
+        ''')
+        with self.assertRaisesRegex(ValueError, 'No SystemTrader subclass'):
+            self.add('none', path=path)
+        self.assertEqual(len(self.handler.traders), 0)
+        self.assertEqual(len(self.indicators.indicators), 0)
+
+    def test_own_trader_class_is_used_not_an_imported_base(self):
+        base = h.write_module('''
+            from trader import SystemTrader
+            class TrendBase(SystemTrader):
+                kind = 'base'
+        ''', name='trend_base')
+        path = h.write_module(f'''
+            from utils import import_module
+            TrendBase = import_module({base!r}).TrendBase
+            class MyTrader(TrendBase):
+                kind = 'mine'
+        ''')
+        self.assertEqual(self.add('mine', path=path).kind, 'mine')
+
+    def test_two_trader_classes_are_rejected(self):
+        path = h.write_module('''
+            from trader import SystemTrader
+            class Zeta(SystemTrader):
+                pass
+            class Alpha(SystemTrader):
+                pass
+        ''')
+        with self.assertRaisesRegex(ValueError, 'More than one SystemTrader subclass .*: Alpha, Zeta'):
+            self.add('two', path=path)
 
     def test_rejected_parameters_do_not_leak_to_next_trader(self):
         ''' for a module without `parameters`, defaults are TraderDef.parameters_def - a class attribute shared by all '''

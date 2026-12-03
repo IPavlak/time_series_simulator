@@ -1,7 +1,7 @@
 from collections import OrderedDict
 from typing import Dict
 from uuid import uuid4
-from inspect import getmembers, isclass
+from inspect import getmembers
 
 import pandas as pd
 import numpy as np
@@ -41,7 +41,7 @@ class TraderHandler:
     def add_trader(self, trader_name: str, trader_module: str, trader_parameters: Dict):
         print("[TraderHandler] Adding trader '{}' from {}".format(trader_name, trader_module))
 
-        trader_def = self._get_trader_def(trader_module)
+        trader_def = self._get_trader_def(trader_module) # raises if the module has no SystemTrader subclass
 
         # only parameters declared by the module are valid
         invalid_parameters = set(trader_parameters) - set(trader_def.parameters_def)
@@ -108,7 +108,6 @@ class TraderHandler:
                 trader_def.dependencies = value
             elif name == 'parameters':
                 trader_def.parameters_def = value
-            if isclass(value) and value is not SystemTrader and issubclass(value, SystemTrader):
-                trader_def.trader_class = value
+        trader_def.trader_class = find_module_class(trader_module, SystemTrader)
 
         return trader_def

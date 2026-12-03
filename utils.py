@@ -28,6 +28,23 @@ def import_module(module: str):
     spec.loader.exec_module(mod)
     return mod
 
+def find_module_class(module, base_class):
+    '''
+    The class of an indicator / trader module: the one class defined in the module (imported ones don't count)
+    that inherits base_class. With a base class and its child both in the module, the child.
+    Raises ValueError if there is none, or more than one.
+    '''
+    from inspect import getmembers, isclass
+
+    own = [cls for _, cls in getmembers(module, isclass) if cls.__module__ == module.__name__ and issubclass(cls, base_class)]
+    leaves = [cls for cls in own if not any(other is not cls and issubclass(other, cls) for other in own)]
+    file = getattr(module, '__file__', module.__name__)
+    if not leaves:
+        raise ValueError("No {} subclass in {}".format(base_class.__name__, file))
+    if len(leaves) > 1:
+        raise ValueError("More than one {} subclass in {}: {}".format(base_class.__name__, file, ', '.join(cls.__name__ for cls in leaves)))
+    return leaves[0]
+
 def update_from_dict(obj, d):
     '''
     Sets obj's members from d. Dicts, lists and objects are replaced by updated copies, never changed in place -

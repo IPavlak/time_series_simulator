@@ -1,8 +1,51 @@
 import unittest
 
-from utils import FrameData, import_module, update_from_dict
+from utils import FrameData, find_module_class, import_module, update_from_dict
 from visualizations import VisualizationParams
 from tests import helpers as h
+
+
+class FindModuleClassTest(h.TestCase):
+    ''' which class of an indicator / trader module is used - classes imported into the module don't count '''
+
+    def setUp(self):
+        super().setUp()
+        base = h.write_module('''
+            from indicator import SystemIndicator
+            class SmaBase(SystemIndicator):
+                pass
+        ''', name='sma_base')
+        self.imports = f'from utils import import_module\nSmaBase = import_module({base!r}).SmaBase\n'
+
+    def find(self, source):
+        from indicator import SystemIndicator
+        return find_module_class(import_module(h.write_module(source)), SystemIndicator)
+
+    def test_class_used(self):
+        cases = {
+            'from indicator import SystemIndicator\nclass MyIndicator(SystemIndicator):\n    pass\n': 'MyIndicator',
+            # imported base sorts after MyIndicator - used to be picked instead of it
+            self.imports + 'class MyIndicator(SmaBase):\n    pass\n': 'MyIndicator',
+            # base and child in one file - the child
+            'from indicator import SystemIndicator\nclass ZBase(SystemIndicator):\n    pass\n'
+            'class MyIndicator(ZBase):\n    pass\n': 'MyIndicator',
+            'from indicator import SystemIndicator\nclass Helper:\n    pass\n'
+            'class MyIndicator(SystemIndicator):\n    pass\n': 'MyIndicator',
+        }
+        for source, name in cases.items():
+            self.assertEqual(self.find(source).__name__, name, source)
+
+    def test_no_class(self):
+        for source in ('parameters = {}\n',
+                       'class MyIndicator:\n    pass\n',
+                       self.imports + 'class MyIndicator:\n    pass\n'): # used to run the imported SmaBase
+            with self.assertRaisesRegex(ValueError, 'No SystemIndicator subclass in .*\\.py'):
+                self.find(source)
+
+    def test_more_than_one_class(self):
+        source = 'from indicator import SystemIndicator\nclass Zeta(SystemIndicator):\n    pass\nclass Alpha(SystemIndicator):\n    pass\n'
+        with self.assertRaisesRegex(ValueError, 'More than one SystemIndicator subclass in .*: Alpha, Zeta'):
+            self.find(source)
 
 
 class ImportModuleTest(h.TestCase):

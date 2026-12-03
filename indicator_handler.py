@@ -1,7 +1,7 @@
 from collections import OrderedDict
 from typing import Dict
 from uuid import uuid4
-from inspect import getmembers, isclass
+from inspect import getmembers
 
 import pandas as pd
 
@@ -30,12 +30,10 @@ class IndicatorHandler:
     def add_indicator(self, indicator_name: str, indicator_module: str, indicator_parameters: Dict):
         print("[IndicatorHandler] Adding indicator '{}' from {}".format(indicator_name, indicator_module))
 
-        indicator_def = self._get_indicator_def(indicator_module)
+        indicator_def = self._get_indicator_def(indicator_module) # raises if the module has no SystemIndicator subclass
 
         # checked here, before dependencies are added - otherwise it fails only on the first frame (in the sim thread)
         indicator_class = indicator_def.indicator_class
-        if indicator_class is None:
-            raise ValueError("[IndicatorHandler] No SystemIndicator subclass in {}".format(indicator_module))
         if indicator_class.calculate is SystemIndicator.calculate:
             raise ValueError("[IndicatorHandler] Indicator '{}' does not define calculate()".format(indicator_name))
 
@@ -84,7 +82,6 @@ class IndicatorHandler:
                 indicator_def.dependencies = value
             elif name == 'parameters':
                 indicator_def.parameters_def = value
-            if isclass(value) and value is not SystemIndicator and issubclass(value, SystemIndicator):
-                indicator_def.indicator_class = value
+        indicator_def.indicator_class = find_module_class(indicator_module, SystemIndicator)
 
         return indicator_def
