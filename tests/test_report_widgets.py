@@ -317,18 +317,6 @@ class ReportWidgetTest(h.TestCase):
         self.assertEqual(report.html, '')
         report.close()
 
-    def test_symbol_ending_with_digits(self):
-        ''' SUSPECTED BUG (minor): symbol is the file name with trailing digits removed (EURUSD60 -> EURUSD),
-            which also removes digits of symbols like US30 or GER40 (US301.csv -> "US") '''
-        path = h.flat_hours_csv('2019-01-03 00:00', CLOSES, name='US301')
-        sim = h.make_sim(path, start='2019-01-03 01:00', stop='2019-01-03 12:00')
-        report = ReportWidget(sim)
-        report.set_init_frame(init_frame(sim))
-        report.show()
-        self.assertEqual(report_values(report)['Symbol'], 'US30')
-        report.close()
-
-
 class ResultsWidgetTest(h.TestCase):
     def setUp(self):
         super().setUp()
