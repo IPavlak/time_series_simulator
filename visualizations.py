@@ -170,7 +170,7 @@ class AxisOverlay(QtWidgets.QWidget):
         # Ensure data is available
         if view.data is not None and len(view.data) > 0:
             for i in x_lines:
-                if 0 <= i < len(view.data):
+                if 0 <= i <= view.frame_idx: # only bars simulated so far - nothing in the empty margin right of the last candle
                     # Map X (scene) to viewport X
                     view_pt = view.mapFromScene(QPointF(i, 0))
                     # Convert to widget coords (viewport is offset in widget)

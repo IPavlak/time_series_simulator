@@ -2,9 +2,12 @@
 UI: main window wired the same way app.py does it, chart (Visualization) and Graph tab (BalanceWidget).
 Runs on the offscreen Qt platform, simulation thread and queued signals included.
 '''
+import contextlib
+import re
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import pandas as pd
 from PyQt5 import QtCore, QtGui, QtWidgets
@@ -59,6 +62,24 @@ def visible_candles(vis):
     ''' {bar index: (open, high, low, close)} of candles shown on the chart '''
     return {int(round(item.pos().x())): (item.open, item.high, item.low, item.close)
             for item in vis.candle_pool if item.isVisible()}
+
+
+@contextlib.contextmanager
+def drawn_time_labels():
+    ''' (time, date) of time-axis labels painted meanwhile - each is drawn as two lines, 'HH:MM' then 'dd-mm' '''
+    texts, labels = [], []
+    draw_text = QtGui.QPainter.drawText
+    def record(painter, *args):
+        texts.append(args[-1])
+        return draw_text(painter, *args)
+    with mock.patch.object(QtGui.QPainter, 'drawText', record):
+        yield labels
+    labels.extend((t, d) for t, d in zip(texts, texts[1:]) if re.fullmatch(r'\d\d:\d\d', t) and re.fullmatch(r'\d\d-\d\d', d))
+
+
+def bar_labels(first, last):
+    ''' time labels of bars first..last (both included) '''
+    return {(dm.data[i].Date.strftime('%H:%M'), dm.data[i].Date.strftime('%d-%m')) for i in range(first, last + 1)}
 
 
 def path_items(vis):
@@ -433,12 +454,14 @@ class VisualizationTest(h.TestCase):
                             for y in y_lines))
 
     def test_time_labels_only_for_bars_up_to_frame(self):
-        ''' SUSPECTED BUG (minor look-ahead): AxisOverlay labels every grid line that has a bar in data, so the empty
-            margin right of the last candle shows times of future bars (Graph tab too - it always spans 50+ bars) '''
+        ''' grid lines in the empty margin right of the last candle have no label - it would be a time of a future bar '''
         self.vis.set_init_frame(self.frame(60))
         x_lines, _ = self.vis.calculate_grid_lines()
-        labelled = [i for i in x_lines if 0 <= i < len(dm.data)] # same condition AxisOverlay.paintEvent uses
-        self.assertLessEqual(max(labelled), 60)
+        self.assertGreater(max(x_lines), 60) # there is a grid line in the margin
+        with drawn_time_labels() as labels:
+            self.vis.grab()
+        self.assertTrue(labels)
+        self.assertLessEqual(set(labels), bar_labels(0, 60))
 
     def test_paints_without_errors(self):
         self.vis.set_init_frame(self.frame(60))
@@ -495,6 +518,17 @@ class BalanceWidgetTest(h.TestCase):
         w.update_data(sim.comm.frames()[-1])
         self.assertEqual(len(w.balance[w.start_idx:]), 6)
         w.close()
+
+    def test_time_labels_only_for_bars_up_to_frame(self):
+        ''' axis spans at least 50 bars - labels past the current bar would be times of future bars '''
+        sim = h.make_sim()
+        w = self.widget_for(sim)
+        h.step(sim, 3)
+        w.update_data(sim.comm.frames()[-1])
+        with drawn_time_labels() as labels:
+            w.grab()
+        self.assertTrue(labels)
+        self.assertLessEqual(set(labels), bar_labels(w.start_idx, w.data_idx))
 
 
 if __name__ == '__main__':

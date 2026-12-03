@@ -150,7 +150,7 @@ class BalanceWidget(QtWidgets.QWidget):
                 if x > plot_rect.right(): 
                     continue
 
-                if x_idx < len(self.data):
+                if 0 <= x_idx <= self.data_idx: # only bars simulated so far - the axis spans at least 50 bars
                     date_val = self.data.Date[x_idx]
                     if isinstance(date_val, pd.Timestamp):
                         time_str = date_val.strftime('%H:%M\n%d-%m')
