@@ -204,8 +204,12 @@ class ResultsWidget(QtWidgets.QTableView):
     def refresh(self):
         bar = self.verticalScrollBar()
         follow = bar.value() == bar.maximum()
-        if self.operations_model.set_operations(get_operations(self.trader_handler)) and follow:
-            self.scrollToBottom()
+        if self.operations_model.set_operations(get_operations(self.trader_handler)):
+            # ResizeToContents refits only when the layout changes - rows added as the tab opens (orders made while it
+            # was hidden) left time at the empty table's width ("20…") when no scroll bar appeared
+            self.resizeColumnToContents(1)
+            if follow:
+                self.scrollToBottom()
 
 
 class ReportWidget(QtWidgets.QTextBrowser):

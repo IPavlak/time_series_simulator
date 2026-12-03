@@ -321,18 +321,21 @@ class ScenarioUiTest(AppTestCase):
         self.assertEqual(len(ui.balance_widget.balance), self.app.vis.frame_idx + 1)
 
     def test_results_time_column_fits_when_tab_is_first_opened(self):
-        ''' SUSPECTED BUG: when orders were made while the Results tab was hidden (app starts on Graph), opening it shows
-            the Time column at its empty-table width ("20…") - it stays so on later frames until the widget is resized '''
+        ''' orders made while the Results tab was hidden (app starts on Graph): opening it used to show the Time column
+            at its empty-table width ("20…") until the widget was resized - when too few rows for a scroll bar '''
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
                              traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
         ui = self.app.ui
+        results = ui.results_widget
         self.step(2)
         ui.settingTabs.setCurrentWidget(ui.results_tab)
         h.process_events(100)
+        self.assertEqual(results.model().rowCount(), 2)
+        self.assertGreaterEqual(results.horizontalHeader().sectionSize(1), results.sizeHintForColumn(1))
         self.step(1)
         h.process_events(100)
-        results = ui.results_widget
         self.assertGreaterEqual(results.horizontalHeader().sectionSize(1), results.sizeHintForColumn(1))
+        self.assertEqual(results.horizontalHeader().sectionResizeMode(1), QtWidgets.QHeaderView.ResizeToContents)
 
     def test_deleted_pending_order_line_disappears(self):
         ''' QtPlotter used to update only as many path items as get_data returned columns - when an order dropped out
