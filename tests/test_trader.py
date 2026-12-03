@@ -255,8 +255,7 @@ class OrderLifecycleTest(h.TestCase):
         self.assertEqual(self.get(o).status, OrderStatus.DELETED)
 
     def test_close_rejected_order(self):
-        ''' SUSPECTED BUG (minor): create_order returns Order() with id -1 when rejected; closing it raises KeyError
-            instead of printing the "uninitialized order" message close_order has for that case '''
+        ''' create_order returns Order() with id -1 when rejected - closing it only prints a message '''
         self.at(1, 1.10)
         o = self.create(BUY, 1000.0, 1.2, 1.3)
         with h.quiet() as out:

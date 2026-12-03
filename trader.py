@@ -211,7 +211,7 @@ class SystemTrader():
         return deepcopy(order)
 
     def close_order(self, id):
-        order = self.orders[id]
+        order = self.orders.get(id, Order()) # unknown id (-1 of a rejected order) - uninitialized order
         if order.status == OrderStatus.UNINITIALIZED:
             print("[{}][SystemTrader] Trying to close uninitialized order: id='{}'".format(self.name, id))
         elif order.status == OrderStatus.DELETED:
