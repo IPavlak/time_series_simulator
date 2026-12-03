@@ -19,7 +19,7 @@ class BalanceWidget(QtWidgets.QWidget):
         """Called when simulation is initialized"""
         self.init_time = frame_data.time
         self.data_idx = frame_data.core_data_idx
-        self.start_idx = frame_data.core_data_idx
+        self.start_idx = max(frame_data.core_data_idx, 0) # -1 when start time is at or before the first bar
         self.update_data(frame_data)
 
     def update_data(self, frame_data):

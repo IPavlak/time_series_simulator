@@ -509,14 +509,18 @@ class BalanceWidgetTest(h.TestCase):
         w.close()
 
     def test_start_at_first_bar_of_data(self):
-        ''' SUSPECTED BUG: start time at (or before) the first bar gives start frame index -1, and the Graph tab then
-            plots balance[-1:] - only the last point, so no line is drawn '''
+        ''' start frame index is -1 (no bar before start) - used as start index it gave balance[-1:], one point, and
+            the time axis KeyError (data.Date[-1]) '''
         sim = h.make_sim(start=h.RAMP_START, stop=h.RAMP_START + pd.Timedelta(hours=10))
         self.assertEqual(sim.frame_data.core_data_idx, -1)
         w = self.widget_for(sim)
+        self.assertEqual(w.start_idx, 0)
         h.step(sim, 5)
         w.update_data(sim.comm.frames()[-1])
-        self.assertEqual(len(w.balance[w.start_idx:]), 6)
+        self.assertEqual(len(w.balance[w.start_idx:]), 5) # bars 0..4
+        with drawn_time_labels() as labels:
+            self.assertGreater(self.blue_pixels(w), 20)
+        self.assertEqual(labels, [('00:00', '02-01')])
         w.close()
 
     def test_time_labels_only_for_bars_up_to_frame(self):
