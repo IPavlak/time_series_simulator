@@ -373,16 +373,44 @@ class RunLoopTest(h.TestCase):
         self.assertEqual(sim.comm.reset_frame_signal.emitted, []) # last frame stays on screen
         self.assertTrue(h.wait_for(lambda: len(sim.comm.run_ended_signal.emitted) == 1, timeout=2)) # UI shows Play
 
-    def test_play_from_last_bar_of_data_starts_over(self):
-        ''' stepped to the last bar of data (stop time is after it) - Play used to crash the sim thread with IndexError '''
+    def test_play_from_last_bar_of_data_rewinds_then_starts_over(self):
+        '''
+        stepped to the last bar of data (stop time is after it) - Play used to crash the sim thread with IndexError.
+        Intended: Play there only rewinds and stops, the next Play starts over.
+        '''
         sim = h.make_sim(start='2019-01-08 21:00', stop='2019-01-20 00:00')
         start_idx = sim.frame_data.core_data_idx
         h.step(sim, 3)
         self.assertEqual(sim.frame_data.core_data_idx, len(dm.data) - 1)
         with h.quiet():
+            frames = self.play(sim, 3)
+        self.assertEqual(len(frames), 3) # nothing drawn
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx) # rewound
+        self.assertTrue(h.wait_for(lambda: len(sim.comm.run_ended_signal.emitted) == 1, timeout=2)) # UI shows Play
+        with h.quiet():
             frames = self.play(sim, 6)
         self.assertEqual([f.core_data_idx for f in frames[3:]], [start_idx + 1, start_idx + 2, start_idx + 3])
         self.assertTrue(sim.sim_thread.is_alive())
+
+    def test_play_after_stepping_past_stop_time_rewinds_then_starts_over(self):
+        ''' intended: Play past stop time only rewinds and stops, the next Play starts over '''
+        sim = h.make_sim()
+        start_idx = sim.frame_data.core_data_idx
+        h.step(sim, 7) # 10:00 .. 16:00, stop time is 15:00
+        with h.quiet():
+            frames = self.play(sim, 7)
+        self.assertEqual(len(frames), 7) # nothing drawn
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx) # rewound
+        with h.quiet():
+            frames = self.play(sim, 12)
+        self.assertEqual(times(frames[7:]), [START + i * HOUR for i in range(5)])
+
+    def test_play_ticks_to_end_of_data(self):
+        ''' ticks of the last bar are after its time (end_time) - Play still plays them all and ends '''
+        sim = h.make_sim(start='2019-01-08 22:00', stop='2019-01-20 00:00', use_ticks=True)
+        with h.quiet():
+            frames = self.play(sim, 120)
+        self.assertEqual(times(frames), list(pd.date_range('2019-01-08 22:00', periods=120, freq='1min')))
 
     def test_play_again_starts_over(self):
         sim = h.make_sim()

@@ -48,9 +48,6 @@ class Simulator:
         elif self.running:
             print('[Simulator] Simulator cannot start, already running')
         else:
-            if self._at_end(): # stepped to the last bar of data - start over, as after Play reaches the end
-                with self.lock:
-                    self.reset()
             self.control_event.set()
 
     def stop(self):
@@ -201,6 +198,12 @@ class Simulator:
             with self.lock:
                 if not self.running: # paused/stopped while waiting
                     continue
+                if self._is_last_frame():
+                    # rewind so Play starts over, but keep the last frame on screen
+                    self.control_event.clear()
+                    self.reset()
+                    self.comm.run_ended_signal.emit() # UI shows Play again
+                    continue
 
                 self._update_frame_data()
 
@@ -213,13 +216,11 @@ class Simulator:
             # print("loop time", time()-start_time)
             sleep( max(0.0, self.interval-(time()-start_time) ) )
 
-            if self.frame_data.core_data_idx+1 >= len(self.data) or self.data[self.frame_data.core_data_idx+1].Date >= self.stop_time:
-                if not self.use_ticks or (self.tick_data_idx+1 >= len(self.tick_data) or self.tick_data[self.tick_data_idx+1].Date >= self.stop_time):
-                    # rewind so Play starts over, but keep the last frame on screen
-                    with self.lock:
-                        self.control_event.clear()
-                        self.reset()
-                    self.comm.run_ended_signal.emit() # UI shows Play again
+
+    def _is_last_frame(self):
+        ''' Play ends here - no next frame before stop time, or no next frame at all '''
+        return ((self.frame_data.core_data_idx+1 >= len(self.data) or self.data[self.frame_data.core_data_idx+1].Date >= self.stop_time)
+                and (not self.use_ticks or self.tick_data_idx+1 >= len(self.tick_data) or self.tick_data[self.tick_data_idx+1].Date >= self.stop_time))
 
     def _draw_frame(self):
         self.frame_vis_event.wait()
