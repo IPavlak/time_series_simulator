@@ -334,12 +334,6 @@ class TraderParametersTest(h.TestCase):
         self.assertEqual((buy_only.get_buy_vis_params()[0].COLOR, buy_only.get_sell_vis_params()[0].COLOR), ('Green', 'Red'))
         self.assertEqual(SystemTrader('c', {}).get_buy_vis_params()[0].COLOR, 'Blue') # defaults not changed
 
-    def test_spread_parameter(self):
-        ''' SUSPECTED BUG / QUESTION: a 'spread' parameter is overwritten by SystemTrader.__init__ (self.spread = 0.0
-            after set_parameters), while the report lists "spread=..." under Parameters and 0.00000 as Spread '''
-        t = SystemTrader('t', {'spread': 0.0002})
-        self.assertEqual(t.spread, 0.0002)
-
 
 class OrderDataSourceTest(h.TestCase):
     ''' lines the chart draws for orders: get_data(time, n) has n rows (bars up to time) and a column per order '''

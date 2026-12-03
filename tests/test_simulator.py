@@ -96,6 +96,39 @@ class SetupTest(h.TestCase):
         self.assertEqual(sim.trader_handler.start_balance, 2500.0)
         self.assertEqual(float(sim.trader_handler.get_balance()[0, 0]), 2500.0)
 
+    def test_spread_goes_to_every_trader(self):
+        ''' simulator setting, passed through the trader handler - also to traders added before setup runs again '''
+        sim = h.make_sim(spread=0.0002)
+        self.assertEqual(sim.trader_handler.spread, 0.0002)
+        with h.quiet():
+            sim.add_trader('a', h.scripted_trader_file(), {'plan': {'2019-01-03 10:00': [('BUY', 1000.0, 1.0, 2.0),
+                                                                                            ('SELL', 1000.0, 2.0, 1.0)]}})
+            sim.add_trader('b', 'traders/trader_example1.py')
+        self.assertEqual([t.spread for t in sim.trader_handler.traders.values()], [0.0002, 0.0002])
+        h.step(sim)
+        buy, sell = list(sim.trader_handler.traders.values())[0].orders.values()
+        close = dm.data[sim.frame_data.core_data_idx].Close
+        self.assertAlmostEqual(buy.open_price, close + 0.0002)
+        self.assertAlmostEqual(sell.open_price, close - 0.0002)
+        with h.quiet():
+            sim.setup_simulator(h.ramp_csv(), START, STOP, 0, 10000.0, False, Timeframe.H1, spread=0.0001)
+        self.assertEqual([t.spread for t in sim.trader_handler.traders.values()], [0.0001, 0.0001])
+
+    def test_spread_defaults_to_zero(self):
+        sim = h.make_sim()
+        with h.quiet():
+            sim.add_trader('t', h.scripted_trader_file())
+        self.assertEqual((sim.trader_handler.spread, list(sim.trader_handler.traders.values())[0].spread), (0.0, 0.0))
+
+    def test_negative_spread_is_invalid(self):
+        from core_simulator import Simulator
+        for spread in (-0.0001, None):
+            with h.quiet() as out:
+                sim = Simulator(h.FakeComm(), h.FakeVis())
+                sim.setup_simulator(h.ramp_csv(), START, STOP, 0, 10000.0, False, Timeframe.H1, spread=spread)
+            self.assertFalse(sim.is_input_valid, spread)
+            self.assertIn('Spread must be zero or a positive number', out.getvalue())
+
     def test_invalid_input(self):
         from core_simulator import Simulator
         cases = [((None, START, STOP, 0, 10000.0, False), 'Missing'),

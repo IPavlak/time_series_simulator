@@ -109,7 +109,8 @@ class Simulator:
         self.frame_data.curr_candle = None
         self.start_frame_time = self.frame_data.time
 
-    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1):
+    def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1,
+                        spread=0.0):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -123,6 +124,8 @@ class Simulator:
                 print('[Simulator] Start or stop time is invalid')
             elif interval < 0:
                 print('[Simulator] Interval parameter must be a positive number')
+            elif spread is None or spread < 0:
+                print('[Simulator] Spread must be zero or a positive number')
             elif use_ticks and timeframe == Timeframe.M1:
                 print('[Simulator] Ticks are only available for timeframes larger than M1 bars')
             else:
@@ -149,6 +152,7 @@ class Simulator:
 
                 self.indicator_handler.set_init_frame(self.frame_data.core_data_idx)
                 self.trader_handler.set_start_balance(start_balance) # before set_init_frame, which fills balance history with it
+                self.trader_handler.set_spread(spread)
                 self.trader_handler.set_init_frame(self.frame_data.core_data_idx)
                 self._draw_init_frame()
                     

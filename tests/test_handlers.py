@@ -192,6 +192,13 @@ class TraderHandlerTest(h.TestCase):
             for i in range(self.handler.data_idx + 1, idx + 1):
                 self.handler.update(frame_at(i))
 
+    def test_spread_is_given_to_traders(self):
+        before = self.add('before')
+        self.assertEqual(before.spread, 0.0)
+        self.handler.set_spread(0.0003)
+        after = self.add('after')
+        self.assertEqual((self.handler.spread, before.spread, after.spread), (0.0003, 0.0003, 0.0003))
+
     def test_init_frame_balance(self):
         b = self.handler.get_balance()[:, 0]
         self.assertEqual(len(b), len(self.data))

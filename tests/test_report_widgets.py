@@ -213,8 +213,7 @@ class ReportWidgetTest(h.TestCase):
         report.close()
 
     def test_multiple_traders(self):
-        sim = scenario_sim(traders=(('alpha', PLAN), ('beta', {})))
-        list(sim.trader_handler.traders.values())[1].spread = 0.0002
+        sim = scenario_sim(traders=(('alpha', PLAN), ('beta', {})), spread=0.0002)
         report = ReportWidget(sim)
         report.set_init_frame(init_frame(sim))
         report.show()
@@ -223,7 +222,7 @@ class ReportWidgetTest(h.TestCase):
         alpha, beta = values['Parameters'].split('\n')
         self.assertTrue(alpha.startswith('alpha: plan={'), alpha)
         self.assertEqual(beta, 'beta: plan={}; ')
-        self.assertEqual(values['Spread'], '0.00000, 0.00020')
+        self.assertEqual(values['Spread'], '0.00020') # simulator's spread, same for all traders
         report.close()
 
     def test_names_and_parameters_are_escaped(self):

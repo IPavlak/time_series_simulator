@@ -286,13 +286,11 @@ class ReportWidget(QtWidgets.QTextBrowser):
             (escape(t.name) + ': ' if len(traders) > 1 else '') +
             ''.join(escape(f'{name}={value}; ') for name, value in t.input_parameters.items() if name != 'visualization')
             for t in traders)
-        spread = ', '.join(sorted({f'{t.spread:.5f}' for t in traders}))
-
         header = [('Symbol', escape(symbol)), ('Period', period), ('Model', model), ('Parameters', parameters)]
         rows = [None,
                 [('Bars in test', str(idx - self.start_idx))],
                 None,
-                [('Initial deposit', _money(trader_handler.start_balance)), '', ('Spread', spread)]]
+                [('Initial deposit', _money(trader_handler.start_balance)), '', ('Spread', f'{trader_handler.spread:.5f}')]]
         rows += get_statistics(get_operations(trader_handler), trader_handler.start_balance)
 
         html = [f'<style>td {{ padding-left: {self.pad}px; }} td.first {{ padding-left: {MIN_PAD}px; }}</style>', # gap before columns
