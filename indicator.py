@@ -30,10 +30,10 @@ class SystemIndicator(DataSourceInteraface):
         self.depending_indicators = None
 
     def __getitem__(self, item):
-        if type(item) != int:
+        if not isinstance(item, (int, np.integer)):
             print("[{}][SytemIndicator] Unsupported subscript type: {} (only integer is allowed).".format(self.name, type(item)))
         else:
-            return self.output[self.data_idx - item]
+            return self.output[self.data_idx - item, 0] # a number, output is a column
 
     def set_user_parameters(self, parameters: Dict):
         update_from_dict(self.parameters, parameters)

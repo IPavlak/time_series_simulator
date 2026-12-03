@@ -103,10 +103,11 @@ class SystemIndicatorTest(h.TestCase):
         self.assertEqual(float(ind[1]), self.data[50].Close)
 
     def test_subscript_returns_a_number(self):
-        ''' SUSPECTED BUG (minor): indicator[i] returns a 1-element numpy array, so e.g. f'{ind[0]:.5f}' raises '''
+        ''' used to return a 1-element numpy array, so e.g. f'{ind[0]:.5f}' raised '''
         ind = CloseIndicator('close')
         ind.init(50, n=10)
         self.assertEqual(f'{ind[0]:.5f}', f'{self.data[50].Close:.5f}')
+        self.assertEqual(ind[np.int64(1)], self.data[49].Close)
 
     def test_subscript_with_wrong_type(self):
         ind = CloseIndicator('close')
