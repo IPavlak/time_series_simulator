@@ -292,9 +292,13 @@ class StatisticsTest(unittest.TestCase):
         self.assertEqual((s['Total trades'], s['Total net profit']), ('1', '50.00'))
 
     def test_average_consecutive_rounding(self):
-        ''' SUSPECTED BUG (minor): round() rounds half to even - average streak 2.5 shows 2 while 3.5 shows 4 '''
-        s = statistics([1, 1, -1, 1, 1, 1, -1])                 # win streaks 2 and 3 -> 2.5
-        self.assertEqual(s['Average consecutive wins'], '3')
+        ''' halves round up - round() used to round half to even, so 2.5 showed 2 while 3.5 showed 4 '''
+        s = statistics([1, 1, -1, -1, 1, 1, 1, -1])             # win streaks 2, 3 -> 2.5; loss streaks 2, 1 -> 1.5
+        self.assertEqual((s['Average consecutive wins'], s['Average consecutive losses']), ('3', '2'))
+        s = statistics([1, 1, 1, -1, 1, 1, 1, 1])               # win streaks 3, 4 -> 3.5
+        self.assertEqual(s['Average consecutive wins'], '4')
+        s = statistics([1, -1, 1, 1, -1, 1, 1])                 # win streaks 1, 2, 2 -> 1.67
+        self.assertEqual(s['Average consecutive wins'], '2')
 
     def test_net_profit_of_zero_is_not_negative(self):
         ''' SUSPECTED BUG (cosmetic): float noise of profits that cancel out shows as "-0.00" '''

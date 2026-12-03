@@ -115,9 +115,13 @@ def get_statistics(operations, start_balance):
                     ('consecutive losses (loss in money)', f'{len(most_losses)} ({_money(sum(most_losses))})')],
         ['Maximal', ('consecutive profit (count of wins)', f'{_money(sum(best))} ({len(best)})'),
                     ('consecutive loss (count of losses)', f'{_money(sum(worst))} ({len(worst)})')],
-        ['Average', ('consecutive wins', str(round(_avg([len(s) for s in win_streaks])))),
-                    ('consecutive losses', str(round(_avg([len(s) for s in loss_streaks]))))],
+        ['Average', ('consecutive wins', _round_half_up(_avg([len(s) for s in win_streaks]))),
+                    ('consecutive losses', _round_half_up(_avg([len(s) for s in loss_streaks])))],
     ]
+
+def _round_half_up(value):
+    ''' round() rounds half to even: 2.5 -> 2 but 3.5 -> 4 '''
+    return str(int(value + 0.5)) # value >= 0
 
 def _money(value):
     return f'{value:.2f}'
