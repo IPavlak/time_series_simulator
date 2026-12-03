@@ -102,6 +102,10 @@ class SetupTest(h.TestCase):
                  (('nope.csv', START, STOP, 0, 10000.0, False), 'Cannot find'),
                  ((h.ramp_csv(), STOP, START, 0, 10000.0, False), 'Start or stop'),
                  ((h.ramp_csv(), START, START, 0, 10000.0, False), 'Start or stop'),
+                 # no bar opens between start and stop: start after the last bar, stop at the first bar, weekend gap
+                 ((h.ramp_csv(), pd.Timestamp('2019-02-01'), pd.Timestamp('2019-02-02'), 0, 10000.0, False), 'Start or stop'),
+                 ((h.ramp_csv(), pd.Timestamp('2019-01-01'), h.RAMP_START, 0, 10000.0, False), 'Start or stop'),
+                 ((h.ramp_csv(), h.WEEKEND[0], h.WEEKEND[1], 0, 10000.0, False), 'Start or stop'),
                  ((h.ramp_csv(), START, STOP, -1, 10000.0, False), 'Interval'),
                  ((h.ramp_csv(), START, STOP, 0, 10000.0, None), 'Missing')]
         for args, message in cases:
@@ -124,13 +128,12 @@ class SetupTest(h.TestCase):
         self.assertFalse(sim.is_input_valid)
         self.assertIn('Ticks are only available', out.getvalue())
 
-    def test_start_after_end_of_data(self):
-        ''' SUSPECTED BUG: start time after the last bar raises IndexError instead of being reported as invalid input '''
-        from core_simulator import Simulator
-        with h.quiet():
-            sim = Simulator(h.FakeComm(), h.FakeVis())
-            sim.setup_simulator(h.ramp_csv(), pd.Timestamp('2019-02-01'), pd.Timestamp('2019-02-02'), 0, 10000.0, False, Timeframe.H1)
-        self.assertFalse(sim.is_input_valid)
+    def test_range_starting_in_a_gap(self):
+        ''' valid while a bar opens before stop time - simulation starts with the first bar after the gap '''
+        sim = h.make_sim(start=h.WEEKEND[0], stop=h.WEEKEND[1] + HOUR)
+        self.assertTrue(sim.is_input_valid)
+        h.step(sim)
+        self.assertEqual(sim.frame_data.time, h.WEEKEND[1])
 
     def test_setup_again_with_other_range(self):
         comm = h.FakeComm()

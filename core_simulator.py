@@ -127,6 +127,14 @@ class Simulator:
                 print('[Simulator] Ticks are only available for timeframes larger than M1 bars')
             else:
                 self._load_data(data_file, timeframe)
+
+                # at least one bar must open in [start_time, stop_time) - the first one is the first bar simulated;
+                # not so if start is after the last bar, stop is at or before the first bar, or the range is in a gap (weekend)
+                if (start_time > self.data[-1].Date
+                        or self.data[self.data.get_idx(start_time, 'GREATER_OR_EQUAL')].Date >= stop_time):
+                    print('[Simulator] Start or stop time is invalid: no bars between them')
+                    return
+
                 self._set_start_time(start_time)
                 self._set_stop_time(stop_time)
                 self._set_interval(interval)
