@@ -300,7 +300,11 @@ class Visualization(QGraphicsView):
         
         # Reserve space for axes (Right for Price, Bottom for Time)
         self.setViewportMargins(0, 0, 60, 40)
-        
+
+        # _update_view can't fit prices in a viewport lower than 20 px - keep the chart well above that
+        # (the main window can't get smaller than this either)
+        self.setMinimumHeight(150)
+
         self.axis_overlay = AxisOverlay(self)
         
         self._updating_view = False

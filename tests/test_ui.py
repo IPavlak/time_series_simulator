@@ -275,18 +275,31 @@ class MainWindowTest(AppTestCase):
             for o in t.orders.values()))
 
     def test_chart_keeps_drawing_after_its_pane_was_collapsed(self):
-        ''' SUSPECTED BUG: Visualization._update_view returns early for a viewport lower than 20 px without clearing
-            _updating_view, so after the splitter squeezes the chart once it never updates again '''
+        ''' _update_view returns early for a viewport lower than 20 px without clearing _updating_view, so a chart
+            squeezed that small never updated again - the chart now has a minimum height the splitter can't go past '''
         vis, splitter = self.app.vis, self.ui.splitter
         sizes = splitter.sizes()
         splitter.setSizes([0, sum(sizes)])
         h.process_events()
+        self.assertGreaterEqual(vis.viewport().height(), 20)
         splitter.setSizes(sizes)
         h.process_events()
         start_idx = self.app.sim.frame_data.core_data_idx
         self.step(2)
         self.assertFalse(vis._updating_view)
         self.assertEqual(max(visible_candles(vis)), start_idx + 2)
+
+    def test_chart_keeps_drawing_after_window_was_shrunk(self):
+        size = self.ui.size()
+        self.ui.resize(300, 60) # window can't get smaller than the chart's minimum height allows
+        h.process_events()
+        self.assertGreaterEqual(self.app.vis.viewport().height(), 20)
+        self.ui.resize(size)
+        h.process_events()
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.step(2)
+        self.assertFalse(self.app.vis._updating_view)
+        self.assertEqual(max(visible_candles(self.app.vis)), start_idx + 2)
 
 
 class ScenarioUiTest(AppTestCase):

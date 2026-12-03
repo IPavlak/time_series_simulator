@@ -36,6 +36,7 @@ class UI(QMainWindow, Ui_MainWindow):
 
         # custom setup that cannot be done from QT designer
         self.horizontalLayout.addWidget(self.vis)
+        self.splitter.setCollapsible(self.splitter.indexOf(self.dataVlay), False) # else dragging it would squeeze the chart past its minimum height
         self.settingsToggled = True
 
         # Strategy tester tabs, same as MT4: Results | Graph | Report
