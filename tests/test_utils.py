@@ -1,6 +1,6 @@
 import unittest
 
-from utils import FrameData, import_module, update_from_dict, to_dict
+from utils import FrameData, import_module, update_from_dict
 from visualizations import VisualizationParams
 from tests import helpers as h
 
@@ -21,9 +21,10 @@ class ImportModuleTest(h.TestCase):
         self.assertEqual(import_module(path).parameters['a'], 1)
 
     def test_module_name_is_file_name(self):
-        ''' SUSPECTED BUG (minor): rstrip('.py') strips characters, not the suffix - happy.py is named "ha" '''
-        path = h.write_module('x = 1\n', name='happy')
-        self.assertEqual(import_module(path).__name__, 'happy')
+        ''' rstrip('.py') used to strip characters, not the suffix - happy.py was named "ha" '''
+        for name in ('happy', 'strategy', 'my.py.copy', 'indicator_example1'):
+            path = h.write_module('x = 1\n', name=name)
+            self.assertEqual(import_module(path).__name__, name)
 
 
 class Params:
@@ -96,18 +97,6 @@ class UpdateFromDictTest(h.TestCase):
         update_from_dict(p, {'visualization': [{}, {}, {'COLOR': 'Green'}]}) # past the defaults - new element
         self.assertEqual([v.COLOR for v in p.visualization], ['Blue', 'Red', 'Green'])
         self.assertEqual((blue.WIDTH, len(Params.visualization)), (VisualizationParams.WIDTH, 2))
-
-
-class ToDictTest(unittest.TestCase):
-    def test_collects_non_callable_public_members(self):
-        ''' SUSPECTED BUG (minor, to_dict is not used anywhere): dict members are converted with to_dict(dict),
-            which collects dict's attributes instead of its items, so they come back empty '''
-        class Obj:
-            a = 1
-            b = {'x': 2}
-            def method(self):
-                pass
-        self.assertEqual(to_dict(Obj()), {'a': 1, 'b': {'x': 2}})
 
 
 class FrameDataTest(unittest.TestCase):

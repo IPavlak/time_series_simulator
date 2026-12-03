@@ -15,11 +15,11 @@ class FrameData:
     reset = True
 
 def import_module(module: str):
-    from os.path import abspath
+    from os.path import abspath, basename, splitext
 
     if module.endswith('.py'):
         module = abspath(module)
-        module_name = module.split('/')[-1].rstrip('.py')
+        module_name = splitext(basename(module))[0]
         spec = util.spec_from_file_location(module_name, module)
     else:
         spec = util.find_spec(module)
@@ -28,17 +28,6 @@ def import_module(module: str):
     spec.loader.exec_module(mod)
     return mod
 
-def to_dict(obj):
-        d = {}
-        for member in dir(obj):
-            if not callable(getattr(obj, member)) and not member.startswith('__'):
-                value = getattr(obj, member)
-                if isinstance(value, dict):
-                    d[member] = to_dict(value)
-                else:
-                    d[member] = value
-        return d
-    
 def update_from_dict(obj, d):
     '''
     Sets obj's members from d. Dicts, lists and objects are replaced by updated copies, never changed in place -

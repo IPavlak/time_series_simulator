@@ -79,6 +79,8 @@ class Row:
         return pd.Timestamp(value) if values.dtype.kind == 'M' else value
 
     def __getitem__(self, key):
+        if isinstance(key, (int, np.integer)):
+            key = self._dm.data.columns[key] # Date, Open, High, Low, Close, Volume - row[1] is Open, row[-1] Volume
         return self.__getattr__(key) if isinstance(key, str) else self._dm.data.iloc[self._idx][key]
 
     def __repr__(self):
