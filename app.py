@@ -1,48 +1,40 @@
+import os
 import sys
-from time import sleep
 import threading
+import traceback
+from copy import deepcopy
+from datetime import datetime
 
-import numpy as np
 import pandas as pd
 
-from PyQt5 import QtCore, QtGui
-from PyQt5.QtWidgets import QMainWindow, QApplication, QDesktopWidget
+from PyQt5 import QtCore
+from PyQt5.QtWidgets import QApplication, QDesktopWidget
 
 # App
-# from ui.main import *
-from ui.main_win_backend import *
-from visualizations import *
-from core_simulator import *
+from ui.main_win_backend import UI
+from visualizations import Visualization
+from core_simulator import Simulator
+from data_manager import Timeframe
+from utils import FrameData
 
 ########################################
 
-# Data
-
-data_file = 'data/EURUSD/EURUSD1.csv' # M1 - all other timeframes are built from it
-timeframe = Timeframe.H1
+# Setup the app starts with, also what Reset shows until other settings are applied - named as SetupSidebar.settings()
+DEFAULT_SETTINGS = {
+    'data_file': 'data/EURUSD/EURUSD1.csv', # M1 - all other timeframes are built from it
+    'traders': ['traders/trader_example1.py'],
+    'indicators': ['indicators/indicator_example1.py'],
+    'start_time': datetime(2019, 1, 3),
+    'stop_time': datetime(2019, 1, 6),
+    'timeframe': Timeframe.H1,
+    'start_balance': 10000.0,
+    'spread': 0.0,
+    'interval': 0.2,
+    'use_ticks': False,
+    'visualize': True, # not a simulator setting (yet), only kept for the sidebar
+}
 
 ########################################
-
-
-def testRun(start_vis, stop_vis):
-    sleep(1) # wait for first draw to init animation
-
-    frame_vis_event = threading.Event()
-    frame_vis_event.set()
-    
-    # comm.start_vis_signal.emit()
-    for i in range(8):
-        # print(i)
-        # self.vis.update_frame_idx(i)
-        frame_vis_event.wait()
-        comm.update_vis_signal.emit(frame_vis_event, i+10)
-        sleep(0.05) #TODO: check for 0.01 error
-    # comm.start_vis_signal.emit()
-    # for i in range(8):
-    #     self.vis.update_frame_idx(i)
-    #     sleep(0.5)
-    vis.stop()
-
 
 
 # You need to setup a signal slot mechanism, to
@@ -54,29 +46,118 @@ class Communicate(QtCore.QObject):
     init_frame_signal = QtCore.pyqtSignal(FrameData)
     reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
     run_ended_signal = QtCore.pyqtSignal() # simulation paused itself at stop time
-    # add_plot_signal = QtCore.pyqtSignal(object, object)  # data_source, vis_params
+    setup_signal = QtCore.pyqtSignal(object) # settings - connected queued, lands after frames sent before stop (as reset)
 
 ''' End Class '''
 
 
-def runSim():
-    start_time = pd.Timestamp('2019-1-3 00:00')
-    stop_time = pd.Timestamp('2019-1-6 00:00')
-    sim.setup_simulator(data_file, start_time, stop_time, interval=0.2, start_balance=10000.0, use_ticks=False, timeframe=timeframe,
-                        spread=0.0)
-    sim.add_indicator(indicator_name='indicator_ex1', indicator='indicators/indicator_example1.py')
-    sim.add_trader(trader_name='trader_ex1', trader='traders/trader_example1.py')
-    # sim.start()
+def data_time_range(data_file):
+    '''
+    (first, end) of an M1 data file - time of its first bar and end of its last one (its time + 1 minute), None when the
+    file can't be read. Only the first and last lines are read, rows are in time order (as loading expects) - instant for
+    any file size.
+    '''
+    try:
+        with open(data_file, 'rb') as f:
+            head = f.read(4096).splitlines() # header, first row
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 4096))
+            last_row = [line for line in f.read().splitlines() if line.strip()][-1]
+        first, last = (pd.Timestamp(row.split(b',')[0].decode()) for row in (head[1], last_row))
+    except (OSError, ValueError, IndexError): # missing file or folder, header only, not a date
+        return None
+    if pd.isna(first) or pd.isna(last):
+        return None
+    return first, last + pd.Timedelta(minutes=1)
+
+
+def script_name(path):
+    ''' trader / indicator name, as its file name: traders/trader_example1.py -> trader_example1 '''
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+class SimulatorSetup:
+    '''
+    Setup sidebar -> simulator. Apply stops the simulator and sets it up with the sidebar's settings, it doesn't start
+    until the user starts it. Reset fills the sidebar with the last applied settings - also when the simulator refused
+    them - or with settings given here (applied at start) until something is applied.
+    Traders and indicators are created anew on every setup, so they start from the start frame without history.
+    Settings the simulator refuses leave the last setup's chart on screen, without traders and indicators - it can't
+    start until a setup succeeds.
+    '''
+    def __init__(self, sim, vis, ui, comm, settings=DEFAULT_SETTINGS):
+        self.sim, self.vis, self.ui, self.comm = sim, vis, ui, comm
+        self.sidebar = ui.setup_sidebar
+        self.sidebar.applied.connect(self.apply)
+        self.sidebar.reset_button.clicked.connect(self.reset)
+        self.sidebar.data_file_edit.textChanged.connect(self.limit_test_period)
+        comm.setup_signal.connect(self.setup, QtCore.Qt.QueuedConnection)
+        self.setup(settings)
+        self.reset()
+
+    def apply(self, settings):
+        self.sim.stop()
+        self.ui.update_play_button()
+        # queued - frames the sim thread sent before stop and stop's reset frame (old setup) are drawn first
+        self.comm.setup_signal.emit(settings)
+
+    def setup(self, settings):
+        self.settings = settings
+        self._remove_scripts() # before setup draws its frame - their lines can't be drawn on other data
+        if self._setup_simulator(settings):
+            self._add_scripts(settings)
+
+    def _setup_simulator(self, settings):
+        sim, data = self.sim, self.sim.data
+        last_data = (data.data_file, data.timeframe)
+        try:
+            sim.setup_simulator(settings['data_file'], pd.Timestamp(settings['start_time']),
+                                pd.Timestamp(settings['stop_time']), interval=settings['interval'],
+                                start_balance=settings['start_balance'], use_ticks=settings['use_ticks'],
+                                timeframe=settings['timeframe'], spread=settings['spread'])
+        except Exception: # e.g. data file that isn't M1 bars
+            traceback.print_exc()
+            sim.is_input_valid = False
+        # refused (simulator printed why) - maybe after it loaded the new data. Chart and tester tabs still show the last
+        # setup's frame, which may be past the end of the new data.
+        if not sim.is_input_valid and last_data[0] and (data.data_file, data.timeframe) != last_data:
+            data.load_data(*last_data)
+        return sim.is_input_valid
+
+    def _add_scripts(self, settings):
+        sim = self.sim
+        try:
+            for path in settings['indicators']:
+                sim.add_indicator(script_name(path), path)
+            for path in settings['traders']:
+                sim.add_trader(script_name(path), path)
+        except Exception: # e.g. error in trader's code
+            traceback.print_exc()
+            print('[App] Simulator cannot start without all of its traders and indicators')
+            sim.is_input_valid = False
+        # again - tester tabs got the init frame from setup_simulator, before traders were added
+        self.comm.init_frame_signal.emit(deepcopy(sim.frame_data))
+
+    def _remove_scripts(self):
+        ''' traders and indicators of the last setup, with their lines on the chart '''
+        self.sim.trader_handler.traders.clear()
+        self.sim.indicator_handler.indicators.clear()
+        for plotter in self.vis.plotters:
+            for item in plotter.get_plots():
+                self.vis.scene.removeItem(item)
+        self.vis.plotters.clear()
+
+    def reset(self):
+        self.sidebar.set_settings(self.settings)
+
+    def limit_test_period(self, data_file):
+        ''' From and To within the data file's time range, before it is applied '''
+        self.sidebar.set_time_range(*(data_time_range(data_file) or (None, None)))
 
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
 
     print("screen size ", QDesktopWidget().screenGeometry(-1), QDesktopWidget().availableGeometry())
-    g = app.desktop().availableGeometry(-1)
-    # print(g)
-    # print(self.frameSize())
-
 
     ### Main Visualization - candles, indicators, traders within central screen
     vis = Visualization()
@@ -86,7 +167,6 @@ if __name__ == '__main__':
     comm.update_vis_signal.connect(vis.update_frame)
     comm.init_frame_signal.connect(vis.set_init_frame)
     comm.reset_frame_signal.connect(vis.set_init_frame, QtCore.Qt.QueuedConnection)
-    # comm.add_plot_signal.connect(vis.add_plot)
 
     ### Simulator
     sim = Simulator(comm, vis, 1.2)
@@ -98,8 +178,9 @@ if __name__ == '__main__':
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
     comm.run_ended_signal.connect(ui.update_play_button)
 
-    runSim()
+    ### Setup sidebar -> simulator, set up with DEFAULT_SETTINGS
+    setup = SimulatorSetup(sim, vis, ui, comm)
 
     ui.show()
-    
+
     sys.exit(app.exec_())

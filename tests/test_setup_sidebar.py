@@ -1,5 +1,6 @@
 '''
-Strategy tester setup sidebar on its own - frontend only, nothing is connected to its signals yet.
+Strategy tester setup sidebar on its own - frontend only, its signals are connected to nothing here
+(app.py connects them to the simulator, tests/test_app_setup.py).
 '''
 import datetime
 import unittest
@@ -137,14 +138,70 @@ class SetupSidebarTest(h.TestCase):
         sidebar.start_edit.setDateTime(QDateTime.fromString('2019.01.03 00:00', 'yyyy.MM.dd HH:mm'))
         sidebar.stop_edit.setDateTime(QDateTime.fromString('2019.01.06 12:30', 'yyyy.MM.dd HH:mm'))
         sidebar.timeframe_combo.setCurrentText('M15')
+        sidebar.start_balance_spin.setValue(2500.5)
         sidebar.spread_spin.setValue(0.0002)
+        sidebar.interval_spin.setValue(0.5)
         click_check(sidebar.use_ticks_check)
         click_check(sidebar.visualize_check)
         self.click(sidebar.apply_button)
         self.assertEqual(applied, [{'data_file': 'data/EURUSD/EURUSD1.csv', 'traders': ['/t/a.py'],
                                     'indicators': ['/i/x.py', '/i/y.py'],
                                     'start_time': datetime.datetime(2019, 1, 3), 'stop_time': datetime.datetime(2019, 1, 6, 12, 30),
-                                    'timeframe': Timeframe.M15, 'spread': 0.0002, 'use_ticks': True, 'visualize': False}])
+                                    'timeframe': Timeframe.M15, 'start_balance': 2500.5, 'spread': 0.0002, 'interval': 0.5,
+                                    'use_ticks': True, 'visualize': False}])
+
+    def test_reset_button_below_apply_and_smaller(self):
+        self.unfold()
+        apply, reset = self.sidebar.apply_button, self.sidebar.reset_button
+        self.assertTrue(reset.isVisible())
+        self.assertGreaterEqual(reset.geometry().top(), apply.geometry().bottom())
+        self.assertLess(reset.height(), apply.height())
+        self.assertLess(reset.font().pointSizeF(), apply.font().pointSizeF())
+        self.assertEqual(reset.focusPolicy(), Qt.NoFocus) # Space stays Play
+        clicked = []
+        reset.clicked.connect(lambda: clicked.append(True))
+        applied = []
+        self.sidebar.applied.connect(applied.append)
+        self.click(reset)
+        self.assertEqual((clicked, applied), ([True], []))
+
+    def test_set_settings_shows_them(self):
+        self.unfold()
+        sidebar = self.sidebar
+        self.add_files(sidebar.traders, ['/t/old.py'])
+        self.add_files(sidebar.indicators, ['/i/old1.py', '/i/old2.py'])
+        settings = {'data_file': '/d/GBPUSD1.csv', 'traders': ['/t/a.py', '/t/b.py'], 'indicators': [],
+                    'start_time': datetime.datetime(2020, 5, 1, 8, 15), 'stop_time': datetime.datetime(2020, 6, 1),
+                    'timeframe': Timeframe.D1, 'start_balance': 123.45, 'spread': 0.00012, 'interval': 1.5,
+                    'use_ticks': True, 'visualize': False}
+        sidebar.set_settings(settings)
+        h.process_events()
+        self.assertEqual(sidebar.settings(), settings)
+        self.assertEqual([row_label(r) for r in sidebar.traders.rows], ['a', 'b'])
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
+        self.assertEqual(sidebar.traders.rows_layout.count(), 2) # old rows are gone
+        self.assertEqual(sidebar.indicators.rows_layout.count(), 0)
+        self.assertEqual(sidebar.start_edit.text(), '2020.05.01 08:15')
+        self.assertEqual(sidebar.timeframe_combo.currentText(), 'D1')
+
+    def test_time_range_limits_from_and_to(self):
+        self.unfold()
+        sidebar = self.sidebar
+        sidebar.start_edit.setDateTime(QDateTime(datetime.datetime(2019, 1, 1)))
+        sidebar.stop_edit.setDateTime(QDateTime(datetime.datetime(2019, 3, 1)))
+        first, end = datetime.datetime(2019, 1, 2, 0, 5), datetime.datetime(2019, 2, 1, 12, 30)
+        sidebar.set_time_range(first, end)
+        for edit in (sidebar.start_edit, sidebar.stop_edit):
+            self.assertEqual(edit.minimumDateTime().toPyDateTime(), first)
+            self.assertEqual(edit.maximumDateTime().toPyDateTime(), end)
+        settings = sidebar.settings() # values that were outside are moved in
+        self.assertEqual((settings['start_time'], settings['stop_time']), (first, end))
+        sidebar.stop_edit.setDateTime(QDateTime(datetime.datetime(2020, 1, 1)))
+        self.assertEqual(sidebar.settings()['stop_time'], end)
+        sidebar.set_time_range(None, None)
+        sidebar.stop_edit.setDateTime(QDateTime(datetime.datetime(2020, 1, 1)))
+        self.assertEqual(sidebar.settings()['stop_time'], datetime.datetime(2020, 1, 1))
+        self.assertLess(sidebar.start_edit.minimumDateTime().date().year(), 1800)
 
     def test_nothing_is_cut_on_the_right(self):
         self.unfold()

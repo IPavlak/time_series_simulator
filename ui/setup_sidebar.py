@@ -8,8 +8,8 @@ from data_manager import Timeframe
 
 '''
 MT4 like Strategy Tester setup, in a sidebar folded to a thin strip at the left of the window.
-Frontend only for now - nothing is connected to Apply (applied signal) or to traders' and indicators' properties
-(properties_requested signal) yet.
+app.py sets the simulator up on Apply (applied signal) and fills the fields on Reset (set_settings).
+Nothing is connected to traders' and indicators' properties (properties_requested signal) yet.
 '''
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -93,6 +93,12 @@ class ScriptList(QtWidgets.QGroupBox):
     def paths(self):
         return [row.path for row in self.rows]
 
+    def set_paths(self, paths):
+        for row in list(self.rows):
+            self.remove(row)
+        for path in paths:
+            self.add(path)
+
 
 class SetupSidebar(QtWidgets.QWidget):
     applied = QtCore.pyqtSignal(dict) # settings(), on Apply
@@ -154,6 +160,9 @@ class SetupSidebar(QtWidgets.QWidget):
         font.setPointSizeF(font.pointSizeF() * 1.2)
         self.apply_button.setFont(font)
         self.apply_button.clicked.connect(lambda: self.applied.emit(self.settings()))
+        # plain font, below Apply - app.py fills the fields with the settings last applied
+        self.reset_button = QtWidgets.QPushButton('Reset', focusPolicy=Qt.NoFocus,
+                                                  toolTip='Settings last applied to the simulator')
 
         # sections scroll when there are many traders and indicators, Apply stays at the bottom
         content = QtWidgets.QWidget()
@@ -173,6 +182,7 @@ class SetupSidebar(QtWidgets.QWidget):
         panel_layout.setContentsMargins(0, 0, 0, 0)
         panel_layout.addWidget(scroll)
         panel_layout.addWidget(self.apply_button)
+        panel_layout.addWidget(self.reset_button)
         self.panel.hide() # folded by default
 
         toggle_column = QtWidgets.QVBoxLayout()
@@ -193,6 +203,29 @@ class SetupSidebar(QtWidgets.QWidget):
                                                         'CSV files (*.csv);;All files (*)')
         if path:
             self.data_file_edit.setText(path)
+
+    def set_time_range(self, start, end):
+        ''' From and To only within start..end (both included), e.g. the data file's - None, None: no limits '''
+        for edit in (self.start_edit, self.stop_edit):
+            if start is None:
+                edit.clearMinimumDateTime()
+                edit.clearMaximumDateTime()
+            else:
+                edit.setDateTimeRange(QtCore.QDateTime(start), QtCore.QDateTime(end)) # a value outside is moved in
+
+    def set_settings(self, settings):
+        ''' fields show settings, named as settings() returns them '''
+        self.data_file_edit.setText(settings['data_file']) # first - app.py limits From and To to its time range
+        self.traders.set_paths(settings['traders'])
+        self.indicators.set_paths(settings['indicators'])
+        self.start_edit.setDateTime(QtCore.QDateTime(settings['start_time']))
+        self.stop_edit.setDateTime(QtCore.QDateTime(settings['stop_time']))
+        self.timeframe_combo.setCurrentText(settings['timeframe'].name)
+        self.start_balance_spin.setValue(settings['start_balance'])
+        self.spread_spin.setValue(settings['spread'])
+        self.interval_spin.setValue(settings['interval'])
+        self.use_ticks_check.setChecked(settings['use_ticks'])
+        self.visualize_check.setChecked(settings['visualize'])
 
     def settings(self):
         ''' named as Simulator.setup_simulator's parameters '''

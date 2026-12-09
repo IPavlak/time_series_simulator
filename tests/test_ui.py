@@ -28,7 +28,7 @@ START, STOP = pd.Timestamp('2019-01-03 10:00'), pd.Timestamp('2019-01-03 15:00')
 
 def build_app(data_file=None, start=START, stop=STOP, use_ticks=False, indicators=(), traders=(), interval=0.0,
               size=(1200, 800)):
-    ''' Same objects and signal connections as app.py's __main__ '''
+    ''' Same objects and signal connections as app.py's __main__ - but its SimulatorSetup (tests/test_app_setup.py) '''
     from app import Communicate
     from core_simulator import Simulator
     from visualizations import Visualization
