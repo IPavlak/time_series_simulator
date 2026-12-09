@@ -126,9 +126,15 @@ class SetupSidebar(QtWidgets.QWidget):
         for timeframe in Timeframe:
             self.timeframe_combo.addItem(timeframe.name, timeframe)
         self.timeframe_combo.setCurrentText(Timeframe.H1.name)
+        self.start_balance_spin = QtWidgets.QDoubleSpinBox(decimals=2, maximum=1e9, singleStep=1000.0, value=10000.0)
+        self.start_balance_spin.setLocale(QtCore.QLocale.c())
         # in price units (orders fill at price +/- spread) - 5 decimals, enough for 5 digit FX quotes
         self.spread_spin = QtWidgets.QDoubleSpinBox(decimals=5, maximum=1e6, singleStep=0.00001, value=0.0)
         self.spread_spin.setLocale(QtCore.QLocale.c()) # decimal point is '.', as prices on chart and in Report - not system's ','
+        # seconds between simulation steps, default same as app.py's
+        self.interval_spin = QtWidgets.QDoubleSpinBox(decimals=2, minimum=0.05, maximum=60.0, value=0.2, suffix=' s')
+        self.interval_spin.setStepType(QtWidgets.QAbstractSpinBox.AdaptiveDecimalStepType) # step grows with value, 0.01 at least
+        self.interval_spin.setLocale(QtCore.QLocale.c())
         self.use_ticks_check = QtWidgets.QCheckBox('Use ticks')
         self.visualize_check = QtWidgets.QCheckBox('Visualize', checked=True)
         testing_box = QtWidgets.QGroupBox('Testing')
@@ -136,7 +142,9 @@ class SetupSidebar(QtWidgets.QWidget):
         testing_layout.addRow('From:', self.start_edit)
         testing_layout.addRow('To:', self.stop_edit)
         testing_layout.addRow('Timeframe:', self.timeframe_combo)
+        testing_layout.addRow('Start balance:', self.start_balance_spin)
         testing_layout.addRow('Spread:', self.spread_spin)
+        testing_layout.addRow('Interval:', self.interval_spin)
         testing_layout.addRow(self.use_ticks_check)
         testing_layout.addRow(self.visualize_check)
 
@@ -194,6 +202,8 @@ class SetupSidebar(QtWidgets.QWidget):
                 'start_time': self.start_edit.dateTime().toPyDateTime(),
                 'stop_time': self.stop_edit.dateTime().toPyDateTime(),
                 'timeframe': self.timeframe_combo.currentData(),
+                'start_balance': self.start_balance_spin.value(),
                 'spread': self.spread_spin.value(),
+                'interval': self.interval_spin.value(),
                 'use_ticks': self.use_ticks_check.isChecked(),
                 'visualize': self.visualize_check.isChecked()}
