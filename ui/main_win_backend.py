@@ -5,7 +5,8 @@ from ui.main_win import Ui_MainWindow
 from visualizations import Visualization
 from ui.balance_vis import BalanceWidget
 from ui.report_vis import ResultsWidget, ReportWidget
-from ui.setup_sidebar import SetupSidebar
+from ui.setup_sidebar import SetupSidebar, cog_icon
+from ui.toolkit import Toolkit
 
 
 def tinted_icon(icon, color, size=64):
@@ -73,30 +74,52 @@ class UI(QMainWindow, Ui_MainWindow):
         self.verticalLayout.insertLayout(self.verticalLayout.indexOf(self.dataVis), self.progressLayout)
         self.progress_start_idx = self.progress_end_idx = 0
 
-        # Strategy tester tabs, same as MT4: Results | Graph | Report
+        # Strategy tester tabs, as MT4's but Graph first: Graph | Results | Report
         self.balance_widget = BalanceWidget(self.sim.trader_handler, self.vis)
-        self.tab1_layout = QtWidgets.QVBoxLayout(self.tab)
-        self.tab1_layout.addWidget(self.balance_widget)
-        self.report_widget = ReportWidget(self.sim)
-        self.tab2_layout = QtWidgets.QVBoxLayout(self.tab_2)
-        self.tab2_layout.addWidget(self.report_widget)
         self.results_widget = ResultsWidget(self.sim.trader_handler)
+        self.report_widget = ReportWidget(self.sim)
         self.results_tab = QtWidgets.QWidget()
-        self.results_tab_layout = QtWidgets.QVBoxLayout(self.results_tab)
-        self.results_tab_layout.addWidget(self.results_widget)
-        self.settingTabs.insertTab(0, self.results_tab, "Results")
-        # no size hints (same as balance widget) - so tabs don't change initial size of chart vs tabs
-        for widget in (self.results_widget, self.report_widget):
-            widget.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Ignored)
+        self.settingTabs.insertTab(1, self.results_tab, "Results")
         self.settingTabs.setTabText(self.settingTabs.indexOf(self.tab), "Graph")
         self.settingTabs.setTabText(self.settingTabs.indexOf(self.tab_2), "Report")
+        # each tab: its content, then the toolkit while the tab is open - flush with the tab's edges
+        for tab, content in ((self.tab, self.balance_widget), (self.results_tab, self.results_widget),
+                             (self.tab_2, self.report_widget)):
+            # no size hints - so tabs don't change initial size of chart vs tabs
+            content.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Ignored)
+            if content is not self.balance_widget: # in margins - graph reaches the edges
+                frame = QtWidgets.QWidget()
+                QtWidgets.QVBoxLayout(frame).addWidget(content)
+                content = frame
+            layout = QtWidgets.QHBoxLayout(tab)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            layout.addWidget(content, 1)
         self.settingTabs.setCurrentWidget(self.tab)
         self.tester_widgets = (self.results_widget, self.balance_widget, self.report_widget)
 
-        self.playToggleButton.setShortcut("Space")
-        self.forwardButton.setShortcut("Right")
-        self.backwardButton.setShortcut("Left")
-        self.stopButton.setShortcut("Ctrl+R")
+        # one toolkit column for all tester tabs, in the open one: Fullscreen, then the tab's own buttons
+        self.toolkit = Toolkit()
+        self.toolkit.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Ignored) # as tabs' content above
+        self.toolkit.fullscreen_button.clicked.connect(self.toggle_tabs_fullscreen)
+        self.graph_settings_button = self.toolkit.add_button(cog_icon(), 'Settings', self.tab)
+        self.graph_settings_button.clicked.connect(self.balance_widget.open_settings)
+        self.settingTabs.currentChanged.connect(self.move_toolkit)
+        self.move_toolkit()
+        self.settingTabs.tabBarDoubleClicked.connect(self.toggle_tabs_fullscreen)
+        self.tabs_fullscreen = False
+        # only while fullscreen - else Escape would be taken from the rest of the window
+        self.escape_shortcut = QtWidgets.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Escape), self,
+                                                   self.toggle_tabs_fullscreen)
+        self.escape_shortcut.setEnabled(False)
+
+        # the window's, not the buttons' own - a button's shortcut is off while it is hidden (graph in fullscreen).
+        # Press is shown and held key repeats at most once a press, as with a button's own shortcut.
+        self.run_shortcuts = {}
+        for button, key in ((self.playToggleButton, "Space"), (self.forwardButton, "Right"),
+                            (self.backwardButton, "Left"), (self.stopButton, "Ctrl+R")):
+            self.run_shortcuts[button] = QtWidgets.QShortcut(QtGui.QKeySequence(key), self,
+                                                             lambda b=button: b.isDown() or b.animateClick())
 
         # remove focus option to stop "Space" shortcut
         self.playToggleButton.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
@@ -125,6 +148,27 @@ class UI(QMainWindow, Ui_MainWindow):
         total = max(self.progress_end_idx - self.progress_start_idx, 1)
         done = min(max(frame_data.core_data_idx - self.progress_start_idx, 0), total)
         self.progressBar.setValue(round(1000 * done / total))
+
+    def move_toolkit(self):
+        ''' to the right edge of the open tab, with that tab's buttons '''
+        tab = self.settingTabs.currentWidget()
+        tab.layout().addWidget(self.toolkit)
+        self.toolkit.show_buttons_of(tab)
+        self.toolkit.show() # moved to another parent, it is hidden
+
+    def toggle_tabs_fullscreen(self):
+        ''' tester tabs alone in the whole window, still switching - the rest is hidden meanwhile, not rebuilt '''
+        fullscreen = self.tabs_fullscreen = not self.tabs_fullscreen
+        self.escape_shortcut.setEnabled(fullscreen)
+        self.toolkit.set_fullscreen(fullscreen)
+        if fullscreen:
+            self.central_margins = self.verticalLayout_2.contentsMargins() # small margins at left and top only meanwhile
+        self.verticalLayout_2.setContentsMargins(QtCore.QMargins(12, 6, 0, 0) if fullscreen else self.central_margins)
+        self.setup_sidebar.setVisible(not fullscreen)
+        self.splitter.setVisible(not fullscreen)
+        # back at the right of its collapse button
+        (self.verticalLayout_2 if fullscreen else self.horizontalLayout_2).addWidget(self.settingTabs)
+        self.settingTabs.show() # moved to another parent, it is hidden
 
     def update_play_button(self):
         ''' from simulator state - Play may have been pressed again before this signal arrived '''

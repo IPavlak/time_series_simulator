@@ -95,6 +95,11 @@ def icon_is(button, icon):
     return button.icon().cacheKey() == icon.cacheKey()
 
 
+def color_pixels(widget, color):
+    image = widget.grab().toImage()
+    return sum(image.pixelColor(x, y).name() == color for x in range(image.width()) for y in range(0, image.height(), 2))
+
+
 class AppTestCase(h.TestCase):
     def tearDown(self):
         app = getattr(self, 'app', None)
@@ -129,12 +134,186 @@ class MainWindowTest(AppTestCase):
         self.ui = self.app.ui
 
     def test_tester_tabs(self):
-        tabs = self.ui.settingTabs
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ['Results', 'Graph', 'Report'])
-        self.assertEqual(tabs.tabText(tabs.currentIndex()), 'Graph')
-        self.assertIs(tabs.widget(0).layout().itemAt(0).widget(), self.ui.results_widget)
-        self.assertIs(self.ui.tab.layout().itemAt(0).widget(), self.ui.balance_widget)
-        self.assertIs(self.ui.tab_2.layout().itemAt(0).widget(), self.ui.report_widget)
+        ui, tabs = self.ui, self.ui.settingTabs
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ['Graph', 'Results', 'Report'])
+        self.assertEqual(tabs.currentIndex(), 0)
+        self.assertIs(tabs.widget(0), ui.tab)
+        for i, content in enumerate((ui.balance_widget, ui.results_widget, ui.report_widget)):
+            self.assertTrue(tabs.widget(i).isAncestorOf(content))
+
+    def assert_buttons_centered(self, toolkit):
+        button = toolkit.fullscreen_button
+        self.assertEqual(toolkit.width() - 1 - button.geometry().right(), button.x() - 1) # after the 1 px line
+
+    def test_toolkit_column_same_for_all_tabs(self):
+        ''' at the right of the open tab, flush with its edges: Fullscreen in all tabs, Settings in Graph only '''
+        ui, tabs, toolkit = self.ui, self.ui.settingTabs, self.ui.toolkit
+        bar = tabs.tabBar()
+        self.step(3) # graph paints once there is balance
+        width = toolkit.width()
+        for i in (1, 2, 0):
+            QTest.mouseClick(bar, Qt.LeftButton, pos=bar.tabRect(i).center())
+            h.process_events()
+            tab = tabs.widget(i)
+            self.assertIs(toolkit.parentWidget(), tab)
+            self.assertTrue(toolkit.isVisible())
+            self.assertEqual(toolkit.geometry(), QtCore.QRect(tab.width() - width, 0, width, tab.height()))
+            content = (ui.balance_widget, ui.results_widget, ui.report_widget)[i]
+            self.assertLess(content.mapTo(tab, content.rect().topRight()).x(), toolkit.x())
+            self.assertTrue(toolkit.fullscreen_button.isVisible())
+            self.assertEqual(ui.graph_settings_button.isVisible(), i == 0)
+        self.assertLess(toolkit.fullscreen_button.geometry().bottom(), ui.graph_settings_button.geometry().top())
+        self.assert_buttons_centered(toolkit)
+
+        # graph reaches the line - between it and the strip's own background
+        self.assertEqual(ui.balance_widget.geometry().right() + 1, toolkit.x())
+        image, y = ui.tab.grab().toImage(), ui.tab.height() - 5 # below the buttons
+        palette = toolkit.palette()
+        self.assertEqual(image.pixelColor(toolkit.x() - 1, y).name(), '#ffffff')
+        self.assertEqual(image.pixelColor(toolkit.x(), y).name(), palette.color(QtGui.QPalette.Mid).name())
+        self.assertEqual(image.pixelColor(toolkit.x() + width // 2, y).name(), palette.color(QtGui.QPalette.Window).name())
+
+    def test_tabs_fullscreen_and_back(self):
+        ''' tabs alone in the same window, small margins at left and top only - and still switching '''
+        ui, vis, tabs, toolkit = self.ui, self.app.vis, self.ui.settingTabs, self.ui.toolkit
+        bar = tabs.tabBar()
+        in_window, toolkit_width, button_size = tabs.geometry(), toolkit.width(), toolkit.fullscreen_button.size()
+        idx = self.app.sim.frame_data.core_data_idx
+        ui.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(ui, 2000))
+        QTest.keyClick(ui, Qt.Key_Escape) # not fullscreen - Escape is left alone
+        h.process_events()
+        self.assertFalse(ui.tabs_fullscreen)
+        self.assertIs(tabs.parentWidget(), ui.settingsHlay)
+
+        def click_button():
+            QTest.mouseClick(toolkit.fullscreen_button, Qt.LeftButton)
+        def double_click(i):
+            def click_twice(): # as a mouse does it - mouseDClick alone has no first click, which opens the tab
+                QTest.mouseClick(bar, Qt.LeftButton, pos=bar.tabRect(i).center())
+                QTest.mouseDClick(bar, Qt.LeftButton, pos=bar.tabRect(i).center())
+            return click_twice
+        # (enter, tab open then, leave) - double click on a tab opens it too
+        for enter, opened, leave in ((click_button, 0, click_button),
+                                     (double_click(0), 0, lambda: QTest.keyClick(ui, Qt.Key_Escape)),
+                                     (double_click(1), 1, double_click(0)),
+                                     (double_click(2), 2, click_button)):
+            enter()
+            h.process_events()
+            self.assertTrue(ui.tabs_fullscreen)
+            self.assertEqual(tabs.currentIndex(), opened)
+            self.assertIs(tabs.window(), ui)
+            self.assertTrue(tabs.isVisible())
+            self.assertTrue(bar.isVisible())
+            self.assertEqual(tabs.geometry(), ui.centralWidget().rect().adjusted(12, 6, 0, 0))
+            self.assertFalse(ui.setup_sidebar.isVisible())
+            self.assertFalse(ui.splitter.isVisible()) # chart, run buttons
+            self.assertTrue(icon_is(toolkit.fullscreen_button, toolkit.icon_exit_fullscreen))
+            self.assertEqual(toolkit.width(), toolkit_width + 8) # more room at both sides of the buttons
+            self.assertEqual(toolkit.fullscreen_button.size(), button_size) # same buttons
+            self.assert_buttons_centered(toolkit)
+
+            # tabs switch, the toolkit with them
+            other = (opened + 1) % 3
+            QTest.mouseClick(bar, Qt.LeftButton, pos=bar.tabRect(other).center())
+            h.process_events()
+            self.assertTrue(ui.tabs_fullscreen)
+            self.assertEqual(tabs.currentIndex(), other)
+            self.assertIs(toolkit.parentWidget(), tabs.currentWidget())
+            self.assertEqual(ui.graph_settings_button.isVisible(), other == 0)
+            QTest.mouseClick(bar, Qt.LeftButton, pos=bar.tabRect(opened).center())
+            h.process_events()
+
+            idx += 1
+            with h.quiet():
+                QTest.keyClick(ui, Qt.Key_Right) # tabs follow the simulation in fullscreen too
+                h.process_events(250)
+            self.assertEqual(ui.balance_widget.data_idx, idx)
+
+            leave()
+            h.process_events()
+            self.assertFalse(ui.tabs_fullscreen)
+            self.assertIs(tabs.parentWidget(), ui.settingsHlay)
+            self.assertTrue(tabs.isVisible())
+            self.assertEqual(tabs.geometry(), in_window)
+            self.assertTrue(ui.setup_sidebar.isVisible())
+            self.assertTrue(ui.splitter.isVisible())
+            self.assertTrue(icon_is(toolkit.fullscreen_button, toolkit.icon_fullscreen))
+            self.assertEqual(toolkit.width(), toolkit_width)
+            self.assert_buttons_centered(toolkit)
+        self.step(1) # chart was hidden meanwhile - keeps drawing
+        self.assertEqual(max(visible_candles(vis)), idx + 1)
+
+    def test_graph_settings(self):
+        graph = self.ui.balance_widget
+        dialog = graph.settings_dialog
+        self.step(3)
+        def open_dialog():
+            QTest.mouseClick(self.ui.graph_settings_button, Qt.LeftButton)
+            h.process_events()
+            self.assertTrue(dialog.isVisible())
+        def pick_color(color):
+            current = dialog.color
+            with mock.patch.object(QtWidgets.QColorDialog, 'getColor', return_value=QtGui.QColor(color)) as get_color:
+                QTest.mouseClick(dialog.color_button, Qt.LeftButton)
+            self.assertEqual(get_color.call_args[0][0], current) # color dialog opens on the current color
+        def click(button):
+            QTest.mouseClick(button, Qt.LeftButton)
+            h.process_events()
+            self.assertFalse(dialog.isVisible())
+        def fields():
+            return dialog.color.name(), dialog.width_spin.value()
+        def line():
+            return graph.line_color.name(), graph.line_width
+
+        # OK applies
+        open_dialog()
+        self.assertLess(dialog.ok_button.x(), dialog.cancel_button.x()) # MT4's order
+        self.assertLess(dialog.cancel_button.x(), dialog.reset_button.x())
+        self.assertEqual(fields(), ('#0000ff', 2))
+        pick_color('#ff8000')
+        dialog.width_spin.setValue(4)
+        self.assertEqual(line(), ('#0000ff', 2)) # not before OK
+        click(dialog.ok_button)
+        self.assertEqual(line(), ('#ff8000', 4))
+        self.assertGreater(color_pixels(graph, '#ff8000'), 20)
+        self.assertEqual(color_pixels(graph, '#0000ff'), 0)
+
+        # Cancel discards, next opening shows the graph's settings again
+        open_dialog()
+        self.assertEqual(fields(), ('#ff8000', 4))
+        pick_color('#00ff00')
+        dialog.width_spin.setValue(7)
+        click(dialog.cancel_button)
+        self.assertEqual(line(), ('#ff8000', 4))
+        open_dialog()
+        self.assertEqual(fields(), ('#ff8000', 4))
+
+        # color dialog canceled - color stays
+        pick_color(None)
+        self.assertEqual(fields(), ('#ff8000', 4))
+
+        # Reset puts the defaults in the fields, OK applies them
+        QTest.mouseClick(dialog.reset_button, Qt.LeftButton)
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(fields(), ('#0000ff', 2))
+        self.assertEqual(line(), ('#ff8000', 4))
+        click(dialog.ok_button)
+        self.assertEqual(line(), ('#0000ff', 2))
+
+        # Enter in the width field is OK, Escape is Cancel
+        open_dialog()
+        dialog.width_spin.setValue(3)
+        QTest.keyClick(dialog.width_spin, Qt.Key_Return)
+        h.process_events()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(line(), ('#0000ff', 3))
+        open_dialog()
+        dialog.width_spin.setValue(5)
+        QTest.keyClick(dialog, Qt.Key_Escape)
+        h.process_events()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(line(), ('#0000ff', 3))
 
     def test_chart_is_in_the_window(self):
         self.assertIs(self.app.vis.parent(), self.ui.dataVis)
@@ -148,8 +327,7 @@ class MainWindowTest(AppTestCase):
         self.assertTrue(icon_is(ui.forwardButton, ui.icon_forward))
         self.assertTrue(icon_is(ui.backwardButton, ui.icon_backward))
         self.assertTrue(icon_is(ui.settingsToggleButton, ui.icon_down))
-        shortcuts = {b.objectName(): b.shortcut().toString() for b in
-                     (ui.playToggleButton, ui.forwardButton, ui.backwardButton, ui.stopButton)}
+        shortcuts = {b.objectName(): shortcut.key().toString() for b, shortcut in ui.run_shortcuts.items()}
         self.assertEqual(shortcuts, {'playToggleButton': 'Space', 'forwardButton': 'Right',
                                      'backwardButton': 'Left', 'stopButton': 'Ctrl+R'})
         for b in (ui.playToggleButton, ui.forwardButton, ui.backwardButton, ui.stopButton):
@@ -230,6 +408,56 @@ class MainWindowTest(AppTestCase):
             h.process_events(250)
         self.assertFalse(sim.running)
         self.assertEqual(sim.frame_data.core_data_idx, start_idx)
+
+    def test_keyboard_shortcuts_work_in_tabs_fullscreen(self):
+        ''' run buttons are hidden then '''
+        ui, sim = self.ui, self.app.sim
+        ui.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(ui, 2000))
+        QTest.mouseClick(ui.toolkit.fullscreen_button, Qt.LeftButton)
+        h.process_events()
+        self.assertFalse(ui.playToggleButton.isVisible())
+        start_idx = sim.frame_data.core_data_idx
+        with h.quiet():
+            QTest.keyClick(ui, Qt.Key_Right)
+            h.process_events(250) # shortcut "animates" the click
+            QTest.keyClick(ui, Qt.Key_Right)
+            h.process_events(250)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx + 2)
+        self.assertEqual(ui.balance_widget.data_idx, start_idx + 2)
+        with h.quiet():
+            QTest.keyClick(ui, Qt.Key_Left)
+            h.process_events(250)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx + 1)
+        sim.interval = 0.05
+        with h.quiet():
+            QTest.keyClick(ui, Qt.Key_Space)
+            h.process_events(250)
+        self.assertTrue(sim.running)
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_pause))
+        with h.quiet():
+            QTest.keyClick(ui, Qt.Key_R, Qt.ControlModifier)
+            h.process_events(250)
+        self.assertFalse(sim.running)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx)
+        QTest.keyClick(ui, Qt.Key_Escape)
+        h.process_events()
+        self.assertTrue(icon_is(ui.playToggleButton, ui.icon_play))
+
+    def test_held_key_keeps_stepping(self):
+        ''' auto repeat (faster than a press is shown) mustn't restart the press - else a held Right steps only on release '''
+        ui, sim = self.ui, self.app.sim
+        start_idx = sim.frame_data.core_data_idx
+        shortcut = ui.run_shortcuts[ui.forwardButton]
+        with h.quiet():
+            for _ in range(15): # key held for ~0.5 s
+                shortcut.activated.emit()
+                h.process_events(30)
+            h.process_events(250) # released
+        steps = sim.frame_data.core_data_idx - start_idx
+        self.assertGreaterEqual(steps, 2)
+        self.assertLess(steps, 15) # one a shown press, as a button's own shortcut does
+        self.assertFalse(ui.forwardButton.isDown())
 
     def test_settings_toggle_collapses_and_restores_tabs(self):
         ui = self.ui
@@ -605,6 +833,39 @@ class BalanceWidgetTest(h.TestCase):
             w.grab()
         self.assertTrue(labels)
         self.assertLessEqual(set(labels), bar_labels(w.start_idx, w.data_idx))
+
+    def drawn_value_labels(self, widget):
+        ''' (y, text) of balance-axis labels painted by a grab, bottom first '''
+        labels = []
+        draw_text = QtGui.QPainter.drawText
+        def record(painter, *args):
+            if len(args) == 3 and re.fullmatch(r'-?\d+\.\d\d', args[2]):
+                labels.append((args[1], args[2]))
+            return draw_text(painter, *args)
+        with mock.patch.object(QtGui.QPainter, 'drawText', record):
+            widget.grab()
+        return labels
+
+    def test_value_labels_spaced(self):
+        ''' balance-axis labels keep apart - middle ones left out on a short graph, bottom and top always there '''
+        from tests.test_report_widgets import scenario_sim, play
+        sim = scenario_sim()
+        w = self.widget_for(sim)
+        play(sim, [w], 11)
+        tall = self.drawn_value_labels(w)
+        self.assertEqual(len(tall), 6)
+        font = QtGui.QFont(w.font())
+        font.setPointSize(8)
+        for height in (130, 100, 60):
+            w.resize(600, height)
+            h.process_events()
+            short = self.drawn_value_labels(w)
+            self.assertLess(len(short), 6, height)
+            self.assertEqual([short[0][1], short[-1][1]], [tall[0][1], tall[-1][1]], height)
+            if len(short) > 2: # just bottom and top are drawn even if crowded
+                ys = [y for y, _ in short]
+                self.assertTrue(all(a - b >= QtGui.QFontMetrics(font).height() for a, b in zip(ys, ys[1:])), short)
+        w.close()
 
 
 if __name__ == '__main__':
