@@ -94,3 +94,15 @@ class SystemIndicator(DataSourceInteraface):
         print("[{}][SystemIndicator] Calculate function not provided, cannot proceed.".format(self.name))
         return []
     
+
+
+def get_default_parameters(indicator_module: str):
+    '''
+    What an indicator from indicator_module has when it is given no parameters, for its settings: (parameters of its
+    module but visualization, {line name: VisualizationParams} - a line for each of 'visualization' parameter's)
+    '''
+    parameters = dict(getattr(import_module(indicator_module), 'parameters', {}))
+    visualization = {key: value for key, value in parameters.items() if key == 'visualization'}
+    lines = SystemIndicator('defaults', visualization).parameters.visualization
+    parameters.pop('visualization', None)
+    return parameters, {f'Line {i + 1}': line for i, line in enumerate(lines)}

@@ -16,10 +16,18 @@ def _line(color):
     params.COLOR = color
     return params
 
+VISUALIZATION_LINES = ('Buy', 'Sell', 'Buy pending', 'Sell pending') # order of 'visualization' parameter's lines
+
 class CommonParams:
     # PRICE_TYPE = 'Price Type'
     PERSIST = True
-    visualization = [_line('Blue'), _line('Red')] # buy, sell - trader's 'visualization' parameter updates them by position
+    # trader's 'visualization' parameter updates them by position (VISUALIZATION_LINES)
+    visualization = [_line('Blue'), _line('Red'), _line('Blue'), _line('Red')]
+
+def _with_pending_lines(visualization: List[Dict]) -> List[Dict]:
+    ''' pending orders' lines look like buy / sell orders' ones in what is not given for them (traders with 2 lines) '''
+    lines = list(visualization) + [{}] * (4 - len(visualization))
+    return lines[:2] + [{**lines[0], **lines[2]}, {**lines[1], **lines[3]}] + lines[4:]
 
 class OrderType(Enum):
     UNDEFINED = -1
@@ -154,6 +162,8 @@ class SystemTrader():
 
     def set_parameters(self, parameters: Dict):
         self.input_parameters.update(parameters)
+        if isinstance(parameters.get('visualization'), list):
+            parameters = {**parameters, 'visualization': _with_pending_lines(parameters['visualization'])}
         update_from_dict(self.parameters, parameters)
         for name, value in parameters.items():
             # TODO: check if param name already exists - hasattr
@@ -171,6 +181,12 @@ class SystemTrader():
     
     def get_sell_vis_params(self):
         return [self.parameters.visualization[1]]
+
+    def get_buy_pend_vis_params(self):
+        return [self.parameters.visualization[2]]
+
+    def get_sell_pend_vis_params(self):
+        return [self.parameters.visualization[3]]
     
     def get_profit(self, data_idx=None):
         if data_idx is None:
@@ -332,3 +348,15 @@ class SystemTrader():
 class SystemTraderBuy(SystemTrader, DataSourceInteraface):
     def __init__(self, name="trader", parameters: Dict = {}):
         super().__init__(name, parameters)
+
+
+def get_default_parameters(trader_module: str):
+    '''
+    What a trader from trader_module has when it is given no parameters, for its settings: (parameters of its module but
+    visualization, {line name: VisualizationParams} - VISUALIZATION_LINES)
+    '''
+    parameters = dict(getattr(import_module(trader_module), 'parameters', {}))
+    visualization = {key: value for key, value in parameters.items() if key == 'visualization'}
+    lines = SystemTrader('defaults', visualization).parameters.visualization
+    parameters.pop('visualization', None)
+    return parameters, dict(zip(VISUALIZATION_LINES, lines))

@@ -45,6 +45,12 @@ class IndicatorHandlerTest(h.TestCase):
             self.add(params={'period': 5})
         self.assertEqual(len(self.handler.indicators), 0)
 
+    def test_visualization_is_accepted_without_being_declared(self):
+        ''' every indicator has it - set in its properties dialog, also for modules that don't declare it '''
+        ind = self.add(params={'visualization': [{'COLOR': '#ff0000', 'STYLE': 'Dotted', 'VISIBLE': False}]})
+        line, = ind.parameters.visualization
+        self.assertEqual((line.COLOR, line.STYLE, line.VISIBLE, line.WIDTH), ('#ff0000', 'Dotted', False, 2))
+
     def test_indicator_without_calculate_is_rejected_when_added(self):
         ''' used to be accepted, then fail on the first frame - killing the sim thread on Play, aborting the app on a step '''
         path = h.write_module(f'''
@@ -219,6 +225,20 @@ class TraderHandlerTest(h.TestCase):
         with self.assertRaises(ValueError):
             self.add(params={'size': 5})
         self.assertEqual(len(self.handler.traders), 0)
+
+    def test_visualization_is_accepted_without_being_declared(self):
+        path = h.write_module('''
+            from trader import SystemTrader
+            parameters = {'period': 14}
+            class Bare(SystemTrader):
+                def calculate(self, data):
+                    pass
+        ''')
+        t = self.add(path=path, params={'visualization': [{'COLOR': 'Green'}, {'VISIBLE': False}]})
+        self.assertEqual([(line.COLOR, line.VISIBLE) for line in t.parameters.visualization],
+                         [('Green', True), ('Red', False), ('Green', True), ('Red', False)])
+        with self.assertRaises(ValueError): # others still have to be declared
+            self.add(path=path, params={'visualization': [], 'size': 5})
 
     def test_dependency_indicators_go_to_indicator_handler(self):
         ind_path = h.recording_indicator_file()

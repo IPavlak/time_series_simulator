@@ -49,8 +49,8 @@ class TraderHandler:
 
         trader_def = self._get_trader_def(trader_module) # raises if the module has no SystemTrader subclass
 
-        # only parameters declared by the module are valid
-        invalid_parameters = set(trader_parameters) - set(trader_def.parameters_def)
+        # only parameters declared by the module are valid - and visualization, every one has it (CommonParams)
+        invalid_parameters = set(trader_parameters) - set(trader_def.parameters_def) - {'visualization'}
         if invalid_parameters:
             raise ValueError("[TraderHandler] Invalid parameters: ", invalid_parameters)
 

@@ -185,8 +185,8 @@ class Simulator:
         trader = self.trader_handler.add_trader(trader_name, trader, trader_parameters)
         self.vis.add_plot(trader.buy_orders_data_source, trader.get_buy_vis_params())
         self.vis.add_plot(trader.sell_orders_data_source, trader.get_sell_vis_params())
-        self.vis.add_plot(trader.buy_pend_orders_data_source, trader.get_buy_vis_params())
-        self.vis.add_plot(trader.sell_pend_orders_data_source, trader.get_sell_vis_params())
+        self.vis.add_plot(trader.buy_pend_orders_data_source, trader.get_buy_pend_vis_params())
+        self.vis.add_plot(trader.sell_pend_orders_data_source, trader.get_sell_pend_vis_params())
 
     def run(self):
         sleep(1.0) # wait for initialization to finish

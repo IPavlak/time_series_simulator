@@ -21,7 +21,18 @@ from data_manager import Timeframe  # noqa: E402
 from tests.test_report_widgets import report_values, results_rows  # noqa: E402
 from tests.test_ui import AppTestCase, build_app, icon_is, path_items, visible_candles  # noqa: E402
 
-INDICATOR, TRADER = 'indicators/indicator_example1.py', 'traders/trader_example1.py'
+INDICATOR_FILE, TRADER_FILE = 'indicators/indicator_example1.py', 'traders/trader_example1.py'
+INDICATOR, TRADER = (INDICATOR_FILE, {}), (TRADER_FILE, {}) # with their modules' parameters
+
+
+DOTTED_RED = {'VISIBLE': True, 'COLOR': '#ff0000', 'WIDTH': 3, 'STYLE': 'Dotted'}
+HIDDEN = {'VISIBLE': False, 'COLOR': '#00ff00', 'WIDTH': 1, 'STYLE': 'Solid'}
+
+
+def pen(plotter):
+    ''' (color, width, style, visible) of plotter's first line on the chart '''
+    item = plotter.get_plots()[0]
+    return item.pen().color().name(), item.pen().width(), item.pen().style(), item.isVisible()
 
 
 def settings(**changes):
@@ -46,7 +57,7 @@ def expected_setup(settings):
     ''' simulator_setup after settings are applied - traders and indicators are named as their files '''
     expected = {key: value for key, value in settings.items() if key != 'visualize'} # not a simulator setting
     for key in ('traders', 'indicators'):
-        expected[key] = [os.path.splitext(os.path.basename(path))[0] for path in settings[key]]
+        expected[key] = [os.path.splitext(os.path.basename(path))[0] for path, _ in settings[key]]
     return expected
 
 
@@ -113,8 +124,8 @@ class SimulatorSetupTest(SetupTestCase):
         sidebar.spread_spin.setValue(0.0002)
         sidebar.interval_spin.setValue(0.1)
         sidebar.use_ticks_check.setChecked(True)
-        sidebar.traders.set_paths([])
-        sidebar.indicators.add(INDICATOR)
+        sidebar.traders.set_scripts([])
+        sidebar.indicators.add(INDICATOR_FILE)
         applied = sidebar.settings()
         self.apply()
         self.assert_set_up(applied)
@@ -183,6 +194,41 @@ class SimulatorSetupTest(SetupTestCase):
         self.assertEqual(len(self.vis.plotters), 2)
         self.assertEqual(set(path_items(self.vis)), {item for p in self.vis.plotters for item in p.get_plots()})
 
+    def test_apply_gives_parameters_and_visualization_to_traders_and_indicators(self):
+        ''' as properties dialog gives them - what differs from module's defaults, all lines if one differs '''
+        applied = settings(traders=[(TRADER_FILE, {'param1': 'x', 'visualization': [DOTTED_RED, HIDDEN, HIDDEN, HIDDEN]})],
+                           indicators=[(INDICATOR_FILE, {'visualization': [DOTTED_RED]}),
+                                       (INDICATOR_FILE, {'param1': 'y', 'visualization': [HIDDEN]})],
+                           start_time=datetime.datetime(2019, 1, 4, 9), stop_time=datetime.datetime(2019, 1, 4, 14))
+        self.build()
+        self.apply(applied)
+        self.assert_set_up(applied)
+        trader, = self.sim.trader_handler.traders.values()
+        indicators = list(self.sim.indicator_handler.indicators.values())
+        self.assertEqual((trader.param1, indicators[0].param1, indicators[1].param1), ('x', 'default_value1', 'y'))
+        self.ui.settingTabs.setCurrentWidget(self.ui.tab_2)
+        h.process_events()
+        self.assertEqual(report_values(self.ui.report_widget)['Parameters'], 'param1=x; ')
+        with h.quiet():
+            self.step(3) # trader buys on the 2nd
+        self.assertEqual(len(trader.orders), 1)
+        plotters = self.vis.plotters # indicators', then trader's buy, sell, buy pending, sell pending
+        self.assertEqual(pen(plotters[0]), ('#ff0000', 3, Qt.DotLine, True))
+        self.assertEqual(pen(plotters[1])[3], False)
+        self.assertEqual(pen(plotters[2]), ('#ff0000', 3, Qt.DotLine, True)) # buy order's line
+        self.assertEqual([p.params[0]['visible'] for p in plotters[3:]], [False] * 3)
+
+    def test_trader_lines_as_its_module_declares(self):
+        ''' example trader's lines are dashed - style used to be ignored '''
+        self.build(settings(traders=[TRADER], start_time=datetime.datetime(2019, 1, 4, 9),
+                            stop_time=datetime.datetime(2019, 1, 4, 14)))
+        with h.quiet():
+            self.step(3)
+        buy, sell, buy_pending, sell_pending = self.vis.plotters
+        self.assertEqual(pen(buy), ('#0000ff', 2, Qt.DashLine, True))
+        self.assertEqual([p.params[0]['style'] for p in (sell, buy_pending, sell_pending)], [Qt.DashLine] * 3)
+        self.assertEqual([p.params[0]['color'] for p in (sell, buy_pending, sell_pending)], ['red', 'blue', 'red'])
+
     def test_reset_shows_last_applied_settings(self):
         initial = settings(traders=[TRADER])
         self.build(initial)
@@ -191,15 +237,16 @@ class SimulatorSetupTest(SetupTestCase):
         def edit():
             sidebar.start_balance_spin.setValue(1.0)
             sidebar.timeframe_combo.setCurrentText('D1')
-            sidebar.traders.add(TRADER)
-            sidebar.indicators.add(INDICATOR)
+            sidebar.traders.add(TRADER_FILE)
+            sidebar.indicators.add(INDICATOR_FILE, {'param1': 'other'})
             sidebar.data_file_edit.setText('/nowhere/X1.csv')
             sidebar.use_ticks_check.setChecked(True)
 
         edit()
         QTest.mouseClick(sidebar.reset_button, Qt.LeftButton) # nothing applied yet - settings the app started with
         self.assertEqual(sidebar.settings(), initial)
-        applied = settings(indicators=[INDICATOR], timeframe=Timeframe.M30, start_balance=750.0, interval=2.0)
+        applied = settings(indicators=[(INDICATOR_FILE, {'param1': 'applied', 'visualization': [HIDDEN]})],
+                           timeframe=Timeframe.M30, start_balance=750.0, interval=2.0)
         self.apply(applied)
         edit()
         QTest.mouseClick(sidebar.reset_button, Qt.LeftButton)
@@ -244,14 +291,14 @@ class SimulatorSetupTest(SetupTestCase):
     def test_trader_that_does_not_load_keeps_simulator_from_starting(self):
         self.build()
         broken = h.write_module('def calculate(self, data:\n', 'broken_trader')
-        printed = self.apply(settings(traders=[broken], indicators=[INDICATOR]))
+        printed = self.apply(settings(traders=[(broken, {})], indicators=[INDICATOR]))
         self.assertIn('SyntaxError', printed)
         self.assertIn('[App] Simulator cannot start', printed)
         self.assertFalse(self.sim.is_input_valid)
         self.play()
         self.assertFalse(self.sim.running)
         no_class = h.write_module('x = 1\n', 'no_class_indicator')
-        self.assertIn('No SystemIndicator subclass', self.apply(settings(indicators=[no_class])))
+        self.assertIn('No SystemIndicator subclass', self.apply(settings(indicators=[(no_class, {})])))
         self.assertFalse(self.sim.is_input_valid)
         self.apply(settings(traders=[TRADER]))
         self.assert_set_up(settings(traders=[TRADER]))

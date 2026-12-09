@@ -37,8 +37,8 @@ class IndicatorHandler:
         if indicator_class.calculate is SystemIndicator.calculate:
             raise ValueError("[IndicatorHandler] Indicator '{}' does not define calculate()".format(indicator_name))
 
-        # only parameters declared by the module are valid
-        invalid_parameters = set(indicator_parameters) - set(indicator_def.parameters_def)
+        # only parameters declared by the module are valid - and visualization, every one has it (CommonParams)
+        invalid_parameters = set(indicator_parameters) - set(indicator_def.parameters_def) - {'visualization'}
         if invalid_parameters:
             raise ValueError("[IndicatorHandler] Invalid parameters: ", invalid_parameters)
 
