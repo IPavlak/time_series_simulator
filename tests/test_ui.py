@@ -20,6 +20,7 @@ h.qapp()
 import data_manager as dm  # noqa: E402
 from data_manager import Timeframe  # noqa: E402
 from utils import FrameData  # noqa: E402
+from tests.test_setup_sidebar import click_check  # noqa: E402
 from tests.test_report_widgets import data_file as scenario_file, PLAN, STATISTICS, report_values, results_rows  # noqa: E402
 
 START, STOP = pd.Timestamp('2019-01-03 10:00'), pd.Timestamp('2019-01-03 15:00')
@@ -241,6 +242,61 @@ class MainWindowTest(AppTestCase):
         h.process_events()
         self.assertEqual(ui.settingsHlay.maximumHeight(), height)
         self.assertTrue(icon_is(ui.settingsToggleButton, ui.icon_down))
+
+    def test_setup_sidebar_folded_left_of_chart_and_tabs(self):
+        ui, vis = self.ui, self.app.vis
+        sidebar = ui.setup_sidebar
+        self.assertTrue(sidebar.isVisible())
+        self.assertFalse(sidebar.panel.isVisible())
+        self.assertLess(sidebar.geometry().right(), ui.splitter.geometry().left())
+        folded_width = vis.width()
+        QTest.mouseClick(sidebar.toggle_button, Qt.LeftButton)
+        h.process_events()
+        self.assertTrue(sidebar.panel.isVisible())
+        self.assertAlmostEqual(vis.width(), folded_width - sidebar.panel.width(), delta=10)
+        start_idx = self.app.sim.frame_data.core_data_idx
+        self.step(1) # chart keeps drawing in its new width
+        self.assertEqual(max(visible_candles(vis)), start_idx + 1)
+
+    def test_keyboard_shortcuts_after_using_setup_sidebar(self):
+        ''' Space is Play after picking a timeframe or ticking a check box - text inputs keep their keys '''
+        ui, sim, sidebar = self.ui, self.app.sim, self.ui.setup_sidebar
+        ui.activateWindow()
+        self.assertTrue(QTest.qWaitForWindowActive(ui, 2000))
+        QTest.mouseClick(sidebar.toggle_button, Qt.LeftButton)
+        h.process_events()
+        start_idx = sim.frame_data.core_data_idx
+        sim.interval = 0.05
+
+        def press(key, modifier=Qt.NoModifier):
+            with h.quiet():
+                QTest.keyClick(QtWidgets.QApplication.focusWidget() or ui, key, modifier)
+                h.process_events(250)
+
+        QTest.mouseClick(sidebar.timeframe_combo, Qt.LeftButton) # opens the list
+        h.process_events()
+        QTest.keyClick(sidebar.timeframe_combo.view(), Qt.Key_Escape)
+        h.process_events()
+        press(Qt.Key_Space)
+        self.assertTrue(sim.running)
+        press(Qt.Key_R, Qt.ControlModifier)
+        self.assertFalse(sim.running)
+
+        click_check(sidebar.use_ticks_check)
+        h.process_events()
+        press(Qt.Key_Right)
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx + 1)
+        press(Qt.Key_Space)
+        self.assertTrue(sim.running)
+        self.assertTrue(sidebar.use_ticks_check.isChecked())
+        with h.quiet():
+            sim.pause()
+
+        sidebar.data_file_edit.setFocus()
+        h.process_events()
+        press(Qt.Key_Space)
+        self.assertEqual(sidebar.data_file_edit.text(), ' ')
+        self.assertFalse(sim.running)
 
     def test_play_to_end(self):
         start_idx = self.app.sim.frame_data.core_data_idx

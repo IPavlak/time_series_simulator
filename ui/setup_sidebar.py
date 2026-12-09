@@ -1,0 +1,199 @@
+import math
+import os
+
+from PyQt5 import QtCore, QtGui, QtWidgets
+from PyQt5.QtCore import Qt
+
+from data_manager import Timeframe
+
+'''
+MT4 like Strategy Tester setup, in a sidebar folded to a thin strip at the left of the window.
+Frontend only for now - nothing is connected to Apply (applied signal) or to traders' and indicators' properties
+(properties_requested signal) yet.
+'''
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TIME_FORMAT = 'yyyy.MM.dd HH:mm' # same as Report's
+
+
+def cog_icon(color='#606060', size=64, teeth=8):
+    ''' standard Qt style has no cog icon - gear with a hole in the middle '''
+    step = 2 * math.pi / teeth
+    gear = QtGui.QPolygonF()
+    for k in range(teeth):
+        for radius, offset in ((0.34, -0.38), (0.48, -0.22), (0.48, 0.22), (0.34, 0.38)): # tooth: root, tip, tip, root
+            angle = (k + offset) * step
+            gear.append(QtCore.QPointF(radius * size * math.cos(angle), radius * size * math.sin(angle)))
+    path = QtGui.QPainterPath() # odd-even fill, so the circle inside the gear is a hole
+    path.addPolygon(gear)
+    path.closeSubpath()
+    path.addEllipse(QtCore.QPointF(0, 0), 0.16 * size, 0.16 * size)
+
+    pixmap = QtGui.QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    painter.translate(size / 2, size / 2)
+    painter.fillPath(path, QtGui.QColor(color))
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
+def tool_button(icon, tip):
+    ''' no focus - same as run buttons, Space is Play '''
+    return QtWidgets.QToolButton(icon=icon, toolTip=tip, autoRaise=True, focusPolicy=Qt.NoFocus)
+
+
+def date_edit(value):
+    return QtWidgets.QDateTimeEdit(value, calendarPopup=True, displayFormat=TIME_FORMAT)
+
+
+class ScriptList(QtWidgets.QGroupBox):
+    ''' Any number of trader or indicator files, each row with properties (cog) and remove buttons '''
+    properties_requested = QtCore.pyqtSignal(str) # file path
+
+    def __init__(self, title, kind, folder):
+        super().__init__(title)
+        self.kind, self.folder = kind, folder # folder file dialog opens in
+        self.rows = [] # row widgets in order added, each with its file path
+        self.rows_layout = QtWidgets.QVBoxLayout()
+        self.rows_layout.setSpacing(0)
+        self.add_button = QtWidgets.QPushButton(f'+ Add {kind}', focusPolicy=Qt.NoFocus)
+        self.add_button.clicked.connect(self.browse)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addLayout(self.rows_layout)
+        layout.addWidget(self.add_button)
+
+    def browse(self):
+        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, f'Add {self.kind}', self.folder, 'Python files (*.py)')
+        for path in paths:
+            self.add(path)
+
+    def add(self, path):
+        row = QtWidgets.QWidget()
+        row.path = path
+        label = QtWidgets.QLabel(os.path.splitext(os.path.basename(path))[0], toolTip=path)
+        label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred) # long name is cut, sidebar keeps its width
+        properties_button = tool_button(cog_icon(), 'Properties')
+        remove_button = tool_button(self.style().standardIcon(QtWidgets.QStyle.SP_DialogCloseButton), 'Remove')
+        properties_button.clicked.connect(lambda: self.properties_requested.emit(path))
+        remove_button.clicked.connect(lambda: self.remove(row))
+        row_layout = QtWidgets.QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.addWidget(label, 1)
+        row_layout.addWidget(properties_button)
+        row_layout.addWidget(remove_button)
+        self.rows_layout.addWidget(row)
+        self.rows.append(row)
+
+    def remove(self, row):
+        self.rows.remove(row)
+        row.deleteLater() # takes it out of the layout too
+
+    def paths(self):
+        return [row.path for row in self.rows]
+
+
+class SetupSidebar(QtWidgets.QWidget):
+    applied = QtCore.pyqtSignal(dict) # settings(), on Apply
+
+    def __init__(self):
+        super().__init__()
+        style = self.style()
+        self.icon_unfold = style.standardIcon(QtWidgets.QStyle.SP_ArrowRight)
+        self.icon_fold = style.standardIcon(QtWidgets.QStyle.SP_ArrowLeft)
+        self.toggle_button = QtWidgets.QPushButton(icon=self.icon_unfold, toolTip='Strategy tester setup',
+                                                   focusPolicy=Qt.NoFocus)
+        self.toggle_button.clicked.connect(self.toggle)
+
+        # data
+        self.data_file_edit = QtWidgets.QLineEdit(placeholderText='M1 data file (.csv)')
+        self.data_file_button = tool_button(style.standardIcon(QtWidgets.QStyle.SP_DirOpenIcon), 'Import data from file')
+        self.data_file_button.clicked.connect(self.browse_data_file)
+        data_box = QtWidgets.QGroupBox('Data')
+        data_layout = QtWidgets.QHBoxLayout(data_box)
+        data_layout.addWidget(self.data_file_edit)
+        data_layout.addWidget(self.data_file_button)
+
+        self.traders = ScriptList('Traders', 'trader', os.path.join(ROOT, 'traders'))
+        self.indicators = ScriptList('Indicators', 'indicator', os.path.join(ROOT, 'indicators'))
+
+        # test period and mode
+        today = QtCore.QDateTime(QtCore.QDate.currentDate(), QtCore.QTime(0, 0))
+        self.start_edit = date_edit(today.addMonths(-1))
+        self.stop_edit = date_edit(today)
+        self.timeframe_combo = QtWidgets.QComboBox()
+        for timeframe in Timeframe:
+            self.timeframe_combo.addItem(timeframe.name, timeframe)
+        self.timeframe_combo.setCurrentText(Timeframe.H1.name)
+        # in price units (orders fill at price +/- spread) - 5 decimals, enough for 5 digit FX quotes
+        self.spread_spin = QtWidgets.QDoubleSpinBox(decimals=5, maximum=1e6, singleStep=0.00001, value=0.0)
+        self.spread_spin.setLocale(QtCore.QLocale.c()) # decimal point is '.', as prices on chart and in Report - not system's ','
+        self.use_ticks_check = QtWidgets.QCheckBox('Use ticks')
+        self.visualize_check = QtWidgets.QCheckBox('Visualize', checked=True)
+        testing_box = QtWidgets.QGroupBox('Testing')
+        testing_layout = QtWidgets.QFormLayout(testing_box)
+        testing_layout.addRow('From:', self.start_edit)
+        testing_layout.addRow('To:', self.stop_edit)
+        testing_layout.addRow('Timeframe:', self.timeframe_combo)
+        testing_layout.addRow('Spread:', self.spread_spin)
+        testing_layout.addRow(self.use_ticks_check)
+        testing_layout.addRow(self.visualize_check)
+
+        self.apply_button = QtWidgets.QPushButton('Apply', focusPolicy=Qt.NoFocus, minimumHeight=40)
+        font = self.apply_button.font()
+        font.setBold(True)
+        font.setPointSizeF(font.pointSizeF() * 1.2)
+        self.apply_button.setFont(font)
+        self.apply_button.clicked.connect(lambda: self.applied.emit(self.settings()))
+
+        # sections scroll when there are many traders and indicators, Apply stays at the bottom
+        content = QtWidgets.QWidget()
+        content_layout = QtWidgets.QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        for section in (data_box, self.traders, self.indicators, testing_box):
+            content_layout.addWidget(section)
+        content_layout.addStretch(1)
+        scroll = QtWidgets.QScrollArea(widgetResizable=True, frameShape=QtWidgets.QFrame.NoFrame,
+                                       horizontalScrollBarPolicy=Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+
+        self.panel = QtWidgets.QWidget()
+        # as wide as sections need with a vertical scroll bar - nothing is cut on the right, and width doesn't change with it
+        self.panel.setFixedWidth(content.minimumSizeHint().width() + scroll.verticalScrollBar().sizeHint().width())
+        panel_layout = QtWidgets.QVBoxLayout(self.panel)
+        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.addWidget(scroll)
+        panel_layout.addWidget(self.apply_button)
+        self.panel.hide() # folded by default
+
+        toggle_column = QtWidgets.QVBoxLayout()
+        toggle_column.addWidget(self.toggle_button)
+        toggle_column.addStretch(1)
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(toggle_column)
+        layout.addWidget(self.panel)
+
+    def toggle(self):
+        folded = self.panel.isHidden()
+        self.panel.setVisible(folded)
+        self.toggle_button.setIcon(self.icon_fold if folded else self.icon_unfold)
+
+    def browse_data_file(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, 'Import data', os.path.join(ROOT, 'data'),
+                                                        'CSV files (*.csv);;All files (*)')
+        if path:
+            self.data_file_edit.setText(path)
+
+    def settings(self):
+        ''' named as Simulator.setup_simulator's parameters '''
+        return {'data_file': self.data_file_edit.text(),
+                'traders': self.traders.paths(),
+                'indicators': self.indicators.paths(),
+                'start_time': self.start_edit.dateTime().toPyDateTime(),
+                'stop_time': self.stop_edit.dateTime().toPyDateTime(),
+                'timeframe': self.timeframe_combo.currentData(),
+                'spread': self.spread_spin.value(),
+                'use_ticks': self.use_ticks_check.isChecked(),
+                'visualize': self.visualize_check.isChecked()}

@@ -5,6 +5,7 @@ from ui.main_win import Ui_MainWindow
 from visualizations import Visualization
 from ui.balance_vis import BalanceWidget
 from ui.report_vis import ResultsWidget, ReportWidget
+from ui.setup_sidebar import SetupSidebar
 
 
 def tinted_icon(icon, color, size=64):
@@ -48,6 +49,14 @@ class UI(QMainWindow, Ui_MainWindow):
         self.horizontalLayout.addWidget(self.vis)
         self.splitter.setCollapsible(self.splitter.indexOf(self.dataVlay), False) # else dragging it would squeeze the chart past its minimum height
         self.settingsToggled = True
+
+        # MT4 like strategy tester setup - sidebar left of chart and tester tabs, folded by default
+        self.setup_sidebar = SetupSidebar()
+        self.verticalLayout_2.removeWidget(self.splitter)
+        self.mainHlay = QtWidgets.QHBoxLayout()
+        self.mainHlay.addWidget(self.setup_sidebar)
+        self.mainHlay.addWidget(self.splitter, 1)
+        self.verticalLayout_2.addLayout(self.mainHlay)
 
         # thin progress bar between run buttons and chart - half the window width, centered
         self.progressBar = QtWidgets.QProgressBar()
