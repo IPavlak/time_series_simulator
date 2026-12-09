@@ -7,6 +7,16 @@ from ui.balance_vis import BalanceWidget
 from ui.report_vis import ResultsWidget, ReportWidget
 
 
+def tinted_icon(icon, color, size=64):
+    ''' recolor a monochrome icon, keeping its shape (alpha) '''
+    pixmap = icon.pixmap(size)
+    painter = QtGui.QPainter(pixmap)
+    painter.setCompositionMode(QtGui.QPainter.CompositionMode_SourceIn)
+    painter.fillRect(pixmap.rect(), QtGui.QColor(color))
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 class UI(QMainWindow, Ui_MainWindow):
     def __init__(self, sim : Simulator, vis: Visualization):
         super(UI, self).__init__()
@@ -20,9 +30,9 @@ class UI(QMainWindow, Ui_MainWindow):
         self.setupUi(self)
 
         # Fix icons using standard Qt style
-        self.icon_play = self.style().standardIcon(QtWidgets.QStyle.SP_MediaPlay)
+        self.icon_play = tinted_icon(self.style().standardIcon(QtWidgets.QStyle.SP_MediaPlay), '#3cb043')
         self.icon_pause = self.style().standardIcon(QtWidgets.QStyle.SP_MediaPause)
-        self.icon_stop = self.style().standardIcon(QtWidgets.QStyle.SP_MediaStop)
+        self.icon_stop = tinted_icon(self.style().standardIcon(QtWidgets.QStyle.SP_MediaStop), '#d9302c')
         self.icon_forward = self.style().standardIcon(QtWidgets.QStyle.SP_MediaSeekForward)
         self.icon_backward = self.style().standardIcon(QtWidgets.QStyle.SP_MediaSeekBackward)
         self.icon_up = self.style().standardIcon(QtWidgets.QStyle.SP_ArrowUp)
@@ -38,6 +48,21 @@ class UI(QMainWindow, Ui_MainWindow):
         self.horizontalLayout.addWidget(self.vis)
         self.splitter.setCollapsible(self.splitter.indexOf(self.dataVlay), False) # else dragging it would squeeze the chart past its minimum height
         self.settingsToggled = True
+
+        # thin progress bar between run buttons and chart - half the window width, centered
+        self.progressBar = QtWidgets.QProgressBar()
+        self.progressBar.setRange(0, 1000)
+        self.progressBar.setValue(0)
+        self.progressBar.setTextVisible(False)
+        self.progressBar.setFixedHeight(6)
+        self.progressBar.setStyleSheet('QProgressBar { background: #c8c8c8; border: none; border-radius: 3px; }'
+                                       'QProgressBar::chunk { background: #3cb043; border-radius: 3px; }')
+        self.progressLayout = QtWidgets.QHBoxLayout()
+        self.progressLayout.addStretch(1)
+        self.progressLayout.addWidget(self.progressBar, 2)
+        self.progressLayout.addStretch(1)
+        self.verticalLayout.insertLayout(self.verticalLayout.indexOf(self.dataVis), self.progressLayout)
+        self.progress_start_idx = self.progress_end_idx = 0
 
         # Strategy tester tabs, same as MT4: Results | Graph | Report
         self.balance_widget = BalanceWidget(self.sim.trader_handler, self.vis)
@@ -74,10 +99,23 @@ class UI(QMainWindow, Ui_MainWindow):
     def init_tester_tabs(self, frame_data):
         for widget in self.tester_widgets:
             widget.set_init_frame(frame_data)
+        # bars from the start frame to the last bar before stop time
+        self.progress_start_idx = frame_data.core_data_idx
+        data, stop_time = self.sim.data, self.sim.stop_time
+        end_idx = data.get_idx(stop_time, 'LESS_OR_EQUAL')
+        self.progress_end_idx = end_idx - 1 if data[end_idx].Date >= stop_time else end_idx
+        self.update_progress(frame_data)
 
     def update_tester_tabs(self, event, frame_data):
         for widget in self.tester_widgets:
             widget.update_data(frame_data)
+        self.update_progress(frame_data)
+
+    def update_progress(self, frame_data):
+        ''' share of bars done, full when stepped past stop time '''
+        total = max(self.progress_end_idx - self.progress_start_idx, 1)
+        done = min(max(frame_data.core_data_idx - self.progress_start_idx, 0), total)
+        self.progressBar.setValue(round(1000 * done / total))
 
     def update_play_button(self):
         ''' from simulator state - Play may have been pressed again before this signal arrived '''
