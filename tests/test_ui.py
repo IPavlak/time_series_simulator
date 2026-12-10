@@ -5,10 +5,12 @@ Runs on the offscreen Qt platform, simulation thread and queued signals included
 import contextlib
 import re
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import pandas as pd
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt
@@ -27,7 +29,7 @@ START, STOP = pd.Timestamp('2019-01-03 10:00'), pd.Timestamp('2019-01-03 15:00')
 
 
 def build_app(data_file=None, start=START, stop=STOP, use_ticks=False, indicators=(), traders=(), interval=0.0,
-              size=(1200, 800)):
+              size=(1200, 800), visualize=True):
     ''' Same objects and signal connections as app.py's __main__ - but its SimulatorSetup (tests/test_app_setup.py) '''
     from app import Communicate
     from core_simulator import Simulator
@@ -46,9 +48,10 @@ def build_app(data_file=None, start=START, stop=STOP, use_ticks=False, indicator
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
     comm.run_ended_signal.connect(ui.update_play_button)
+    comm.progress_signal.connect(ui.update_progress)
     with h.quiet():
         sim.setup_simulator(data_file or h.ramp_csv(), pd.Timestamp(start), pd.Timestamp(stop), interval=interval,
-                            start_balance=10000.0, use_ticks=use_ticks, timeframe=Timeframe.H1)
+                            start_balance=10000.0, use_ticks=use_ticks, timeframe=Timeframe.H1, visualize=visualize)
         for name, path, params in indicators:
             sim.add_indicator(name, path, params)
         for name, path, params in traders:
@@ -603,6 +606,45 @@ class ScenarioUiTest(AppTestCase):
         self.assertEqual(len(results_rows(ui.results_widget)), 15)
         self.assertEqual(ui.balance_widget.balance[-1], 9995.0)
         self.assertEqual(len(ui.balance_widget.balance), self.app.vis.frame_idx + 1)
+
+    def test_without_visualization_only_progress_moves_until_the_end(self):
+        ''' chart and tester tabs stay at the start frame while it plays - at the end they show what a visualized run does '''
+        def play(visualize):
+            self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00', visualize=visualize,
+                                 indicators=[('ind', 'indicators/indicator_example1.py', {})],
+                                 traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+            ui, vis, sim = self.app.ui, self.app.vis, self.app.sim
+            update = sim.indicator_handler.update
+            sim.indicator_handler.update = lambda frame_data: (time.sleep(0.03), update(frame_data)) # progress shows midway
+            seen = [] # (progress, chart frame, balance frame) while playing
+            def record():
+                seen.append((ui.progressBar.value(), vis.frame_idx, ui.balance_widget.data_idx))
+                return not sim.running
+            with h.quiet():
+                QTest.mouseClick(ui.playToggleButton, Qt.LeftButton)
+                h.wait_for(record, timeout=20, process_qt=True)
+                h.process_events(50)
+            ui.settingTabs.setCurrentWidget(ui.tab_2)
+            h.process_events()
+            report = report_values(ui.report_widget)
+            ui.settingTabs.setCurrentWidget(ui.results_tab)
+            h.process_events()
+            paths = sorted((r.left(), r.top(), r.width(), r.height()) for r in
+                           (item.path().boundingRect() for item in drawn_paths(vis)))
+            return seen, dict(frame=vis.frame_idx, candles=visible_candles(vis), paths=paths, report=report,
+                              results=results_rows(ui.results_widget), balance=ui.balance_widget.balance.copy(),
+                              progress=ui.progressBar.value())
+
+        _, visualized = play(True)
+        self.tearDown()
+        seen, end = play(False)
+        start = self.app.sim.frame_data.core_data_idx # rewound to it
+        self.assertTrue(any(0 < progress < 1000 for progress, _, _ in seen))
+        self.assertEqual({(frame, balance) for progress, frame, balance in seen if progress < 1000}, {(start, start)})
+        self.assertTrue(np.array_equal(end.pop('balance'), visualized.pop('balance'), equal_nan=True))
+        self.assertEqual(end, visualized)
+        self.assertGreater(len(end['paths']), 1) # indicator and order lines
+        self.assertEqual(end['progress'], 1000)
 
     def test_results_time_column_fits_when_tab_is_first_opened(self):
         ''' orders made while the Results tab was hidden (app starts on Graph): opening it used to show the Time column

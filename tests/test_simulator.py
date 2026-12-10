@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 import unittest
 
 import numpy as np
@@ -539,6 +540,33 @@ class RunLoopTest(h.TestCase):
         self.assertFalse(sim.running)
         self.assertEqual(len(sim.comm.frames()), n)
         self.assertGreater(sim.frame_data.core_data_idx, bar_idx('2019-01-03 09:00'))
+
+    def test_play_without_visualization_draws_only_the_last_frame(self):
+        ''' as fast as possible whatever the interval, progress instead of frames - the last frame drawn, then rewound '''
+        sim = h.make_sim(interval=0.2, visualize=False)
+        start_idx = sim.frame_data.core_data_idx
+        self.assertEqual(sim.interval, 0.0)
+        with h.quiet():
+            frames = self.play(sim, 1)
+        self.assertEqual([f.core_data_idx for f in frames], [start_idx + 5])
+        self.assertEqual(sim.frame_data.core_data_idx, start_idx) # rewound, so Play starts over
+        self.assertEqual(sim.comm.progress_signal.emitted[0], (start_idx + 1,)) # then at most every 50 ms
+        self.assertTrue(h.wait_for(lambda: len(sim.comm.run_ended_signal.emitted) == 1, timeout=2))
+
+    def test_pause_without_visualization_draws_the_frame_it_paused_at(self):
+        sim = h.make_sim(start='2019-01-03 10:00', stop='2019-01-08 00:00', visualize=False)
+        update = sim.indicator_handler.update
+        sim.indicator_handler.update = lambda frame_data: (time.sleep(0.005), update(frame_data)) # slow enough to pause midway
+        start_idx = sim.frame_data.core_data_idx
+        sim.start()
+        h.wait_for(lambda: sim.frame_data.core_data_idx >= start_idx + 3)
+        with h.quiet():
+            sim.pause()
+        self.assertFalse(sim.running)
+        paused_idx = sim.frame_data.core_data_idx
+        self.assertEqual([f.core_data_idx for f in sim.comm.frames()], [paused_idx])
+        h.step(sim) # steps go on from the frame on screen
+        self.assertEqual(sim.comm.frames()[-1].core_data_idx, paused_idx + 1)
 
     def test_stop_while_running(self):
         sim = h.make_sim(start='2019-01-03 10:00', stop='2019-01-08 00:00', interval=0.01)

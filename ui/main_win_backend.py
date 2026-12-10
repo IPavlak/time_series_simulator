@@ -136,17 +136,17 @@ class UI(QMainWindow, Ui_MainWindow):
         data, stop_time = self.sim.data, self.sim.stop_time
         end_idx = data.get_idx(stop_time, 'LESS_OR_EQUAL')
         self.progress_end_idx = end_idx - 1 if data[end_idx].Date >= stop_time else end_idx
-        self.update_progress(frame_data)
+        self.update_progress(frame_data.core_data_idx)
 
     def update_tester_tabs(self, event, frame_data):
         for widget in self.tester_widgets:
             widget.update_data(frame_data)
-        self.update_progress(frame_data)
+        self.update_progress(frame_data.core_data_idx)
 
-    def update_progress(self, frame_data):
-        ''' share of bars done, full when stepped past stop time '''
+    def update_progress(self, data_idx):
+        ''' share of bars done up to bar data_idx, full when stepped past stop time '''
         total = max(self.progress_end_idx - self.progress_start_idx, 1)
-        done = min(max(frame_data.core_data_idx - self.progress_start_idx, 0), total)
+        done = min(max(data_idx - self.progress_start_idx, 0), total)
         self.progressBar.setValue(round(1000 * done / total))
 
     def move_toolkit(self):
