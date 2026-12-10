@@ -356,6 +356,22 @@ class Visualization(QGraphicsView):
         self.crosshair_enabled = False
         self.crosshair_pos = QtCore.QPoint(0, 0)
 
+        self.locked = False # while the simulator runs - set_locked
+
+    def set_locked(self, locked):
+        '''
+        While the simulator runs lines are read from traders and indicators only for its frames - its thread changes them
+        meanwhile. So no scrolling (wheel, keys, scroll bar greyed out), and a resize refits candles but keeps the lines.
+        '''
+        was_locked, self.locked = self.locked, locked
+        self.horizontalScrollBar().setEnabled(not locked)
+        if was_locked and not locked:
+            self._update_view(resize=True) # lines for bars a resize brought into view meanwhile
+
+    def keyPressEvent(self, event):
+        if not self.locked: # Up, Down, Page Up and Page Down scroll even with the scroll bars disabled
+            super().keyPressEvent(event)
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MiddleButton:
             self.crosshair_enabled = not self.crosshair_enabled
@@ -525,8 +541,9 @@ class Visualization(QGraphicsView):
         
         # 4. Update the candles in the pool
         self._update_visible_candles(start_i, end_i)
-        # 5. Update plots
-        self._update_visible_plots(start_i, end_i)
+        # 5. Update plots - for frames only while locked, others (resize) keep the lines
+        if not (self.locked and (scroll or resize)):
+            self._update_visible_plots(start_i, end_i)
         
         # 6. Calculate Y range for these candles
         # We can use the data directly for speed
@@ -665,6 +682,8 @@ class Visualization(QGraphicsView):
     # --- Input Handling ---
 
     def wheelEvent(self, event):
+        if self.locked:
+            return
         # Scroll wheel pans X axis
         delta = event.angleDelta().y()
         

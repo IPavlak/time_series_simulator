@@ -97,7 +97,7 @@ class SimulatorSetup:
 
     def apply(self, settings):
         self.sim.stop()
-        self.ui.update_play_button()
+        self.ui.update_run_state()
         # queued - frames the sim thread sent before stop and stop's reset frame (old setup) are drawn first
         self.comm.setup_signal.emit(settings)
 
@@ -178,7 +178,7 @@ if __name__ == '__main__':
     comm.update_vis_signal.connect(ui.update_tester_tabs)
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
-    comm.run_ended_signal.connect(ui.update_play_button)
+    comm.run_ended_signal.connect(ui.update_run_state)
     comm.progress_signal.connect(ui.update_progress)
 
     ### Setup sidebar -> simulator, set up with DEFAULT_SETTINGS

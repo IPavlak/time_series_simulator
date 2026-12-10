@@ -170,9 +170,20 @@ class UI(QMainWindow, Ui_MainWindow):
         (self.verticalLayout_2 if fullscreen else self.horizontalLayout_2).addWidget(self.settingTabs)
         self.settingTabs.show() # moved to another parent, it is hidden
 
-    def update_play_button(self):
-        ''' from simulator state - Play may have been pressed again before this signal arrived '''
-        self.playToggleButton.setIcon(self.icon_pause if self.sim.running else self.icon_play)
+    def update_run_state(self):
+        '''
+        Play button, chart and tester tabs from simulator state - Play may have been pressed again before the run-ended
+        signal arrived. While running the chart reads traders only for frames (no scrolling, resize keeps its lines):
+        they change on the simulator thread meanwhile. Without visualization only the progress bar shows the run - tabs
+        but the open one are greyed out, and the open one isn't rebuilt for showing or resizing.
+        '''
+        running = self.sim.running
+        frozen = running and not self.sim.visualize
+        self.playToggleButton.setIcon(self.icon_pause if running else self.icon_play)
+        self.vis.set_locked(running)
+        self.results_widget.frozen = self.report_widget.frozen = frozen
+        for i in range(self.settingTabs.count()):
+            self.settingTabs.setTabEnabled(i, not frozen or i == self.settingTabs.currentIndex())
 
     @QtCore.pyqtSlot()
     def on_settingsToggleButton_clicked(self):
@@ -189,16 +200,15 @@ class UI(QMainWindow, Ui_MainWindow):
     @QtCore.pyqtSlot()
     def on_playToggleButton_clicked(self):
         if self.sim.running:
-            self.sim.pause()
-            self.playToggleButton.setIcon(self.icon_play)
+            self.sim.pause() # returns once the frame in progress is done - scrolling and tabs are safe again
         else:
             self.sim.start()
-            self.playToggleButton.setIcon(self.icon_pause)
+        self.update_run_state()
 
     @QtCore.pyqtSlot()
     def on_stopButton_clicked(self):
         self.sim.stop()
-        self.playToggleButton.setIcon(self.icon_play)
+        self.update_run_state()
     
     @QtCore.pyqtSlot()
     def on_forwardButton_clicked(self):
