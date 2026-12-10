@@ -31,7 +31,7 @@ DEFAULT_SETTINGS = {
     'spread': 0.0,
     'interval': 0.2,
     'use_ticks': False,
-    'visualize': True, # not a simulator setting (yet), only kept for the sidebar
+    'visualize': True, # False: runs as fast as possible, chart and tabs show only where it paused or ended
 }
 
 ########################################
@@ -47,6 +47,7 @@ class Communicate(QtCore.QObject):
     reset_frame_signal = QtCore.pyqtSignal(FrameData) # connected queued, so it lands after frames the sim thread already sent
     run_ended_signal = QtCore.pyqtSignal() # simulation paused itself at stop time
     setup_signal = QtCore.pyqtSignal(object) # settings - connected queued, lands after frames sent before stop (as reset)
+    progress_signal = QtCore.pyqtSignal(int) # bar index done - instead of frames while running without visualization
 
 ''' End Class '''
 
@@ -96,7 +97,7 @@ class SimulatorSetup:
 
     def apply(self, settings):
         self.sim.stop()
-        self.ui.update_play_button()
+        self.ui.update_run_state()
         # queued - frames the sim thread sent before stop and stop's reset frame (old setup) are drawn first
         self.comm.setup_signal.emit(settings)
 
@@ -113,7 +114,8 @@ class SimulatorSetup:
             sim.setup_simulator(settings['data_file'], pd.Timestamp(settings['start_time']),
                                 pd.Timestamp(settings['stop_time']), interval=settings['interval'],
                                 start_balance=settings['start_balance'], use_ticks=settings['use_ticks'],
-                                timeframe=settings['timeframe'], spread=settings['spread'])
+                                timeframe=settings['timeframe'], spread=settings['spread'],
+                                visualize=settings['visualize'])
         except Exception: # e.g. data file that isn't M1 bars
             traceback.print_exc()
             sim.is_input_valid = False
@@ -176,7 +178,8 @@ if __name__ == '__main__':
     comm.update_vis_signal.connect(ui.update_tester_tabs)
     comm.init_frame_signal.connect(ui.init_tester_tabs)
     comm.reset_frame_signal.connect(ui.init_tester_tabs, QtCore.Qt.QueuedConnection)
-    comm.run_ended_signal.connect(ui.update_play_button)
+    comm.run_ended_signal.connect(ui.update_run_state)
+    comm.progress_signal.connect(ui.update_progress)
 
     ### Setup sidebar -> simulator, set up with DEFAULT_SETTINGS
     setup = SimulatorSetup(sim, vis, ui, comm)

@@ -334,6 +334,17 @@ class ResultsWidgetTest(h.TestCase):
         play(self.sim, [self.results], 11)
         self.assertEqual(results_rows(self.results), RESULTS)
 
+    def test_frozen_is_not_rebuilt_when_shown(self):
+        ''' running without visualization (UI sets frozen) - tab fullscreen shows it again, only frames rebuild it '''
+        self.results.frozen = True
+        play(self.sim, [], 11) # trades made, no frame given
+        self.results.hide()
+        self.results.show()
+        h.process_events()
+        self.assertEqual(results_rows(self.results), [])
+        self.results.update_data(self.sim.comm.frames()[-1])
+        self.assertEqual(results_rows(self.results), RESULTS)
+
     def test_headers_and_alignment(self):
         play(self.sim, [self.results], 11)
         model = self.results.model()

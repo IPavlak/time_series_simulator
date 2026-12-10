@@ -193,6 +193,7 @@ class ResultsWidget(QtWidgets.QTableView):
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.setWordWrap(False)
+        self.frozen = False # running without visualization - only frames refresh, not showing (tab fullscreen)
 
     def set_init_frame(self, frame_data):
         self.update_data(frame_data)
@@ -203,7 +204,8 @@ class ResultsWidget(QtWidgets.QTableView):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.refresh()
+        if not self.frozen:
+            self.refresh()
 
     def refresh(self):
         bar = self.verticalScrollBar()
@@ -226,6 +228,7 @@ class ReportWidget(QtWidgets.QTextBrowser):
         self.html = ''
         self.pad = MIN_PAD # left padding of table columns but the first - grows so columns spread over the whole width
         self.refreshing = False
+        self.frozen = False # running without visualization - only frames refresh, not showing or resizing
         self.setStyleSheet('QTextBrowser { background: white; color: black; font-size: 8pt; }') # 8pt like MT4 report and Graph tab labels
         self.setWordWrapMode(QtGui.QTextOption.WordWrap) # never break inside statistics (&nbsp;), scroll instead
 
@@ -240,11 +243,14 @@ class ReportWidget(QtWidgets.QTextBrowser):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.refresh()
+        if not self.frozen:
+            self.refresh()
 
     def resizeEvent(self, event): # also called when viewport resizes (scroll bar shown or hidden)
         super().resizeEvent(event)
-        if self.isVisible() and not self.refreshing: # setHtml in refresh shows scroll bar - refresh then fits to new width itself
+        # setHtml in refresh shows scroll bar - refresh then fits to new width itself. Frozen: the frame it pauses or
+        # ends at fits it
+        if self.isVisible() and not self.refreshing and not self.frozen:
             self.refresh()
 
     def refresh(self):

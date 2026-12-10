@@ -203,6 +203,7 @@ class FakeComm:
         self.init_frame_signal = FakeSignal()
         self.reset_frame_signal = FakeSignal()
         self.run_ended_signal = FakeSignal()
+        self.progress_signal = FakeSignal()
 
     def frames(self):
         ''' frames drawn so far (update_vis_signal) '''
@@ -221,13 +222,14 @@ class FakeVis:
 
 
 def make_sim(data_file=None, start='2019-01-03 10:00', stop='2019-01-03 15:00', timeframe=Timeframe.H1,
-             use_ticks=False, balance=10000.0, interval=0.0, comm=None, spread=0.0):
+             use_ticks=False, balance=10000.0, interval=0.0, comm=None, spread=0.0, visualize=True):
     from core_simulator import Simulator
     comm = comm or FakeComm()
     with quiet():
         sim = Simulator(comm, FakeVis(), interval)
         sim.setup_simulator(data_file or ramp_csv(), pd.Timestamp(start), pd.Timestamp(stop), interval=interval,
-                            start_balance=balance, use_ticks=use_ticks, timeframe=timeframe, spread=spread)
+                            start_balance=balance, use_ticks=use_ticks, timeframe=timeframe, spread=spread,
+                            visualize=visualize)
     return sim
 
 

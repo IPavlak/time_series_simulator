@@ -37,14 +37,16 @@ def simulator_setup(sim):
     return {'data_file': sim.data.data_file, 'timeframe': sim.data.timeframe,
             'start_time': sim.start_time, 'stop_time': sim.stop_time,
             'start_balance': sim.trader_handler.start_balance, 'spread': sim.trader_handler.spread,
-            'interval': sim.interval, 'use_ticks': sim.use_ticks,
+            'interval': sim.interval, 'use_ticks': sim.use_ticks, 'visualize': sim.visualize,
             'traders': [t.name for t in sim.trader_handler.traders.values()],
             'indicators': [i.name for i in sim.indicator_handler.indicators.values()]}
 
 
 def expected_setup(settings):
     ''' simulator_setup after settings are applied - traders and indicators are named as their files '''
-    expected = {key: value for key, value in settings.items() if key != 'visualize'} # not a simulator setting
+    expected = dict(settings)
+    if not settings['visualize']:
+        expected['interval'] = 0.0 # runs as fast as possible
     for key in ('traders', 'indicators'):
         expected[key] = [os.path.splitext(os.path.basename(path))[0] for path in settings[key]]
     return expected
@@ -131,6 +133,16 @@ class SimulatorSetupTest(SetupTestCase):
             self.step(2) # runs with it
         self.assertEqual(self.vis.frame_idx, start_idx(applied['start_time']) + 1) # ticks - 15 per M15 bar
         self.assertGreater(self.sim.tick_data_idx, 0)
+
+    def test_apply_without_visualization(self):
+        self.build()
+        applied = settings(visualize=False, interval=0.5)
+        self.apply(applied)
+        self.assert_set_up(applied) # simulator's interval 0.0 - expected_setup
+        self.assertFalse(self.sidebar.interval_spin.isEnabled())
+        self.apply(settings())
+        self.assert_set_up(settings())
+        self.assertTrue(self.sidebar.interval_spin.isEnabled())
 
     def test_apply_while_running_stops_and_waits_for_play(self):
         self.build(settings(indicators=[INDICATOR]))

@@ -143,6 +143,7 @@ class SetupSidebar(QtWidgets.QWidget):
         self.interval_spin.setLocale(QtCore.QLocale.c())
         self.use_ticks_check = QtWidgets.QCheckBox('Use ticks')
         self.visualize_check = QtWidgets.QCheckBox('Visualize', checked=True)
+        self.visualize_check.toggled.connect(self.interval_spin.setEnabled) # without it the simulator runs at full speed
         testing_box = QtWidgets.QGroupBox('Testing')
         testing_layout = QtWidgets.QFormLayout(testing_box)
         testing_layout.addRow('From:', self.start_edit)

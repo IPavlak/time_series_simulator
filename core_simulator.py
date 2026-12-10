@@ -30,6 +30,8 @@ class Simulator:
         self.tick_data_idx = -1
         self.start_frame_time = None
         self.is_input_valid = False
+        self.visualize = True # False: frames aren't drawn while running, only progress is reported
+        self.progress_time = 0.0 # last progress report without visualization
         self.frame_data = FrameData()
 
         self.indicator_handler = IndicatorHandler()
@@ -59,7 +61,13 @@ class Simulator:
                 self.comm.reset_frame_signal.emit(deepcopy(self.frame_data))
 
     def pause(self):
-        self.control_event.clear()
+        with self.lock: # an in-flight frame finishes first
+            was_running = self.running
+            self.control_event.clear()
+            # without visualization the chart is still at an old frame - show where it paused (steps go on from there).
+            # Event not set: run-end frame is on its way, waiting for it here would block the UI thread that draws it.
+            if was_running and not self.visualize and self.frame_vis_event.is_set():
+                self._draw_frame()
 
     def step_forward(self):
         # may go past stop time, but not past the last bar of data
@@ -110,7 +118,7 @@ class Simulator:
         self.start_frame_time = self.frame_data.time
 
     def setup_simulator(self, data_file, start_time, stop_time, interval, start_balance, use_ticks, timeframe: Timeframe = Timeframe.M1,
-                        spread=0.0):
+                        spread=0.0, visualize=True):
         if self.running:
             print('[Simulator] Cannot apply setup while running')
         else:
@@ -140,7 +148,8 @@ class Simulator:
 
                 self._set_start_time(start_time)
                 self._set_stop_time(stop_time)
-                self._set_interval(interval)
+                self.visualize = visualize
+                self._set_interval(interval if visualize else 0.0) # nothing to watch - as fast as possible
                 self.use_ticks = use_ticks
                 if self.use_ticks:
                     self._load_tick_data(data_file)
@@ -207,6 +216,8 @@ class Simulator:
                 if self._is_last_frame():
                     # rewind so Play starts over, but keep the last frame on screen
                     self.control_event.clear()
+                    if not self.visualize:
+                        self._draw_frame() # first frame drawn since Play - chart and tabs catch up with the whole run
                     self.reset()
                     self.comm.run_ended_signal.emit() # UI shows Play again
                     continue
@@ -216,8 +227,10 @@ class Simulator:
                 self.indicator_handler.update(self.frame_data)
                 self.trader_handler.update(self.frame_data)
 
-                # draw frame
-                self._draw_frame()
+                if self.visualize:
+                    self._draw_frame()
+                else:
+                    self._report_progress()
 
             # print("loop time", time()-start_time)
             sleep( max(0.0, self.interval-(time()-start_time) ) )
@@ -234,6 +247,12 @@ class Simulator:
         self.frame_vis_event.clear()
         self.comm.update_vis_signal.emit(self.frame_vis_event, deepcopy(self.frame_data)) # emit signal # TODO: make note about important paradigm when sending parameters in other threads
     
+    def _report_progress(self):
+        ''' without visualization - bar index for the progress bar, at most every 50 ms so UI events don't pile up '''
+        if time() - self.progress_time >= 0.05:
+            self.progress_time = time()
+            self.comm.progress_signal.emit(self.frame_data.core_data_idx)
+
     def _update_frame_data(self, step=1):
         if self.use_ticks:
             self.tick_data_idx += step

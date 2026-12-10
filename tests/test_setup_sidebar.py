@@ -143,6 +143,7 @@ class SetupSidebarTest(h.TestCase):
         sidebar.interval_spin.setValue(0.5)
         click_check(sidebar.use_ticks_check)
         click_check(sidebar.visualize_check)
+        self.assertFalse(sidebar.interval_spin.isEnabled()) # runs as fast as possible without visualization
         self.click(sidebar.apply_button)
         self.assertEqual(applied, [{'data_file': 'data/EURUSD/EURUSD1.csv', 'traders': ['/t/a.py'],
                                     'indicators': ['/i/x.py', '/i/y.py'],
