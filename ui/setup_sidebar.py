@@ -1,15 +1,20 @@
 import math
 import os
+from copy import deepcopy
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt
 
 from data_manager import Timeframe
+from indicator import get_default_parameters as indicator_defaults
+from trader import get_default_parameters as trader_defaults
+from ui.script_settings import ScriptSettingsDialog
+from utils import Parameters
 
 '''
 MT4 like Strategy Tester setup, in a sidebar folded to a thin strip at the left of the window.
 app.py sets the simulator up on Apply (applied signal) and fills the fields on Reset (set_settings).
-Nothing is connected to traders' and indicators' properties (properties_requested signal) yet.
+Traders' and indicators' properties (cog) are kept in their rows, given to them on Apply too.
 '''
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,13 +54,16 @@ def date_edit(value):
 
 
 class ScriptList(QtWidgets.QGroupBox):
-    ''' Any number of trader or indicator files, each row with properties (cog) and remove buttons '''
-    properties_requested = QtCore.pyqtSignal(str) # file path
-
-    def __init__(self, title, kind, folder):
+    '''
+    Any number of trader or indicator files, each row with properties (cog) and remove buttons.
+    Each row has its own parameters - the same file can be added more times, with other parameters.
+    '''
+    def __init__(self, title, kind, folder, get_defaults):
         super().__init__(title)
         self.kind, self.folder = kind, folder # folder file dialog opens in
-        self.rows = [] # row widgets in order added, each with its file path
+        self.get_defaults = get_defaults # file path -> its module's (parameters, lines) - for properties dialog
+        self.dialog = None # properties dialog last opened
+        self.rows = [] # row widgets in order added, each with its file path and parameters
         self.rows_layout = QtWidgets.QVBoxLayout()
         self.rows_layout.setSpacing(0)
         self.add_button = QtWidgets.QPushButton(f'+ Add {kind}', focusPolicy=Qt.NoFocus)
@@ -69,14 +77,15 @@ class ScriptList(QtWidgets.QGroupBox):
         for path in paths:
             self.add(path)
 
-    def add(self, path):
+    def add(self, path, parameters=None):
         row = QtWidgets.QWidget()
         row.path = path
+        row.parameters = deepcopy(parameters or Parameters()) # what differs from its module's defaults
         label = QtWidgets.QLabel(os.path.splitext(os.path.basename(path))[0], toolTip=path)
         label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred) # long name is cut, sidebar keeps its width
         properties_button = tool_button(cog_icon(), 'Properties')
         remove_button = tool_button(self.style().standardIcon(QtWidgets.QStyle.SP_DialogCloseButton), 'Remove')
-        properties_button.clicked.connect(lambda: self.properties_requested.emit(path))
+        properties_button.clicked.connect(lambda: self.open_properties(row))
         remove_button.clicked.connect(lambda: self.remove(row))
         row_layout = QtWidgets.QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -90,14 +99,31 @@ class ScriptList(QtWidgets.QGroupBox):
         self.rows.remove(row)
         row.deleteLater() # takes it out of the layout too
 
+    def open_properties(self, row):
+        try:
+            defaults = self.get_defaults(row.path) # module is loaded each time - it may have been changed meanwhile
+        except Exception as e: # file missing, error in its code, ...
+            QtWidgets.QMessageBox.warning(self, f'{self.kind.capitalize()} properties',
+                                          f'Cannot load {row.path}:\n{type(e).__name__}: {e}')
+            return
+        name = os.path.splitext(os.path.basename(row.path))[0]
+        dialog = self.dialog = ScriptSettingsDialog(name, self.kind, defaults, row.parameters, self)
+        dialog.accepted.connect(lambda: setattr(row, 'parameters', dialog.values))
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
     def paths(self):
         return [row.path for row in self.rows]
 
-    def set_paths(self, paths):
+    def scripts(self):
+        ''' [(file path, Parameters)] of the rows '''
+        return [(row.path, deepcopy(row.parameters)) for row in self.rows]
+
+    def set_scripts(self, scripts):
         for row in list(self.rows):
             self.remove(row)
-        for path in paths:
-            self.add(path)
+        for path, parameters in scripts:
+            self.add(path, parameters)
 
 
 class SetupSidebar(QtWidgets.QWidget):
@@ -121,8 +147,8 @@ class SetupSidebar(QtWidgets.QWidget):
         data_layout.addWidget(self.data_file_edit)
         data_layout.addWidget(self.data_file_button)
 
-        self.traders = ScriptList('Traders', 'trader', os.path.join(ROOT, 'traders'))
-        self.indicators = ScriptList('Indicators', 'indicator', os.path.join(ROOT, 'indicators'))
+        self.traders = ScriptList('Traders', 'trader', os.path.join(ROOT, 'traders'), trader_defaults)
+        self.indicators = ScriptList('Indicators', 'indicator', os.path.join(ROOT, 'indicators'), indicator_defaults)
 
         # test period and mode
         today = QtCore.QDateTime(QtCore.QDate.currentDate(), QtCore.QTime(0, 0))
@@ -217,8 +243,8 @@ class SetupSidebar(QtWidgets.QWidget):
     def set_settings(self, settings):
         ''' fields show settings, named as settings() returns them '''
         self.data_file_edit.setText(settings['data_file']) # first - app.py limits From and To to its time range
-        self.traders.set_paths(settings['traders'])
-        self.indicators.set_paths(settings['indicators'])
+        self.traders.set_scripts(settings['traders'])
+        self.indicators.set_scripts(settings['indicators'])
         self.start_edit.setDateTime(QtCore.QDateTime(settings['start_time']))
         self.stop_edit.setDateTime(QtCore.QDateTime(settings['stop_time']))
         self.timeframe_combo.setCurrentText(settings['timeframe'].name)
@@ -231,8 +257,8 @@ class SetupSidebar(QtWidgets.QWidget):
     def settings(self):
         ''' named as Simulator.setup_simulator's parameters '''
         return {'data_file': self.data_file_edit.text(),
-                'traders': self.traders.paths(),
-                'indicators': self.indicators.paths(),
+                'traders': self.traders.scripts(), # [(file path, parameters)]
+                'indicators': self.indicators.scripts(),
                 'start_time': self.start_edit.dateTime().toPyDateTime(),
                 'stop_time': self.stop_edit.dateTime().toPyDateTime(),
                 'timeframe': self.timeframe_combo.currentData(),

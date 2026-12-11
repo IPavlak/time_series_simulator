@@ -15,15 +15,15 @@ from ui.main_win_backend import UI
 from visualizations import Visualization
 from core_simulator import Simulator
 from data_manager import Timeframe
-from utils import FrameData
+from utils import FrameData, Parameters
 
 ########################################
 
 # Setup the app starts with, also what Reset shows until other settings are applied - named as SetupSidebar.settings()
 DEFAULT_SETTINGS = {
     'data_file': 'data/EURUSD/EURUSD1.csv', # M1 - all other timeframes are built from it
-    'traders': ['traders/trader_example1.py'],
-    'indicators': ['indicators/indicator_example1.py'],
+    'traders': [('traders/trader_example1.py', Parameters())], # (file, parameters different from its module's)
+    'indicators': [('indicators/indicator_example1.py', Parameters())],
     'start_time': datetime(2019, 1, 3),
     'stop_time': datetime(2019, 1, 6),
     'timeframe': Timeframe.H1,
@@ -128,10 +128,11 @@ class SimulatorSetup:
     def _add_scripts(self, settings):
         sim = self.sim
         try:
-            for path in settings['indicators']:
-                sim.add_indicator(script_name(path), path)
-            for path in settings['traders']:
-                sim.add_trader(script_name(path), path)
+            # copies - settings are kept for Reset, scripts could change values they are given (lists, dicts)
+            for path, parameters in settings['indicators']:
+                sim.add_indicator(script_name(path), path, deepcopy(parameters))
+            for path, parameters in settings['traders']:
+                sim.add_trader(script_name(path), path, deepcopy(parameters))
         except Exception: # e.g. error in trader's code
             traceback.print_exc()
             print('[App] Simulator cannot start without all of its traders and indicators')

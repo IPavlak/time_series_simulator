@@ -18,11 +18,16 @@ class DataSourceInteraface:
     def get_data(self, time, n: int) -> np.ndarray: # data is arranged in columns
         """ Get data which corresponds to time and (n-1) previous data samples (n data samples in total) """
 
+# STYLE of a line - unknown ones are drawn solid
+LINE_STYLES = {'Solid': Qt.SolidLine, 'Dashed': Qt.DashLine, 'Dotted': Qt.DotLine, 'DashDot': Qt.DashDotLine,
+               'DashDotDot': Qt.DashDotDotLine}
+
 class VisualizationParams:
     TYPE = 'Line'
     STYLE = 'Solid'
     COLOR = '#1f77b4'
     WIDTH = 2
+    VISIBLE = True
     SIZE = 12
     subplot = False
 
@@ -105,8 +110,10 @@ class QtPlotter:
             # Fix pen width for plotter as well
             pen.setWidth(int(param.get('width', 1))) 
             pen.setCosmetic(True) # Width is in pixels, independent of view scale
+            pen.setStyle(param.get('style', Qt.SolidLine))
             
             path_item.setPen(pen)
+            path_item.setVisible(param.get('visible', True))
             path_item.setZValue(20)
             self.scene.addItem(path_item)
             self.paths.append(path_item)
@@ -674,8 +681,9 @@ class Visualization(QGraphicsView):
         for vis_param_set in vis_params:
             param = {}
             param['color'] = vis_param_set.COLOR.lower()
-            # param['linestyle'] = vis_param_set.STYLE.lower() 
+            param['style'] = LINE_STYLES.get(vis_param_set.STYLE, Qt.SolidLine)
             param['width'] = vis_param_set.WIDTH
+            param['visible'] = vis_param_set.VISIBLE
             params.append(param)
         return params
 

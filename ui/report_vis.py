@@ -290,7 +290,7 @@ class ReportWidget(QtWidgets.QTextBrowser):
         model = 'Every tick (M1 bars)' if sim.use_ticks else 'Close prices only'
         parameters = '<br>'.join(
             (escape(t.name) + ': ' if len(traders) > 1 else '') +
-            ''.join(escape(f'{name}={value}; ') for name, value in t.input_parameters.items() if name != 'visualization')
+            ''.join(escape(f'{name}={value}; ') for name, value in t.input_parameters.items())
             for t in traders)
         header = [('Symbol', escape(symbol)), ('Period', period), ('Model', model), ('Parameters', parameters)]
         rows = [None,

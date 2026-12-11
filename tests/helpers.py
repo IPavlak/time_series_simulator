@@ -126,6 +126,9 @@ dependencies = {}
 
 parameters = {
     'plan': {},
+}
+
+common_parameters = {
     'visualization': [{'COLOR': 'Blue'}, {'COLOR': 'Red'}],
 }
 

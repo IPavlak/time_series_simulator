@@ -184,18 +184,18 @@ class Simulator:
         self.stop_time = time
 
 
-    def add_indicator(self, indicator_name: str, indicator: str, indicator_parameters={}):
-        ind = self.indicator_handler.add_indicator(indicator_name, indicator, indicator_parameters)
+    def add_indicator(self, indicator_name: str, indicator: str, parameters: Parameters = None):
+        ind = self.indicator_handler.add_indicator(indicator_name, indicator, parameters)
         self.vis.add_plot(ind, ind.parameters.visualization)
         # self.comm.add_plot_signal.emit(ind, ind.parameters.visualization)
         self._draw_init_frame() # draw indicator initial frame
     
-    def add_trader(self, trader_name: str, trader: str, trader_parameters={}):
-        trader = self.trader_handler.add_trader(trader_name, trader, trader_parameters)
+    def add_trader(self, trader_name: str, trader: str, parameters: Parameters = None):
+        trader = self.trader_handler.add_trader(trader_name, trader, parameters)
         self.vis.add_plot(trader.buy_orders_data_source, trader.get_buy_vis_params())
         self.vis.add_plot(trader.sell_orders_data_source, trader.get_sell_vis_params())
-        self.vis.add_plot(trader.buy_pend_orders_data_source, trader.get_buy_vis_params())
-        self.vis.add_plot(trader.sell_pend_orders_data_source, trader.get_sell_vis_params())
+        self.vis.add_plot(trader.buy_pend_orders_data_source, trader.get_buy_pend_vis_params())
+        self.vis.add_plot(trader.sell_pend_orders_data_source, trader.get_sell_pend_vis_params())
 
     def run(self):
         sleep(1.0) # wait for initialization to finish
