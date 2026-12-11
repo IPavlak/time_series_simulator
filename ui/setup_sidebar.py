@@ -9,6 +9,7 @@ from data_manager import Timeframe
 from indicator import get_default_parameters as indicator_defaults
 from trader import get_default_parameters as trader_defaults
 from ui.script_settings import ScriptSettingsDialog
+from utils import Parameters
 
 '''
 MT4 like Strategy Tester setup, in a sidebar folded to a thin strip at the left of the window.
@@ -79,7 +80,7 @@ class ScriptList(QtWidgets.QGroupBox):
     def add(self, path, parameters=None):
         row = QtWidgets.QWidget()
         row.path = path
-        row.parameters = deepcopy(parameters or {}) # what differs from its module's defaults
+        row.parameters = deepcopy(parameters or Parameters()) # what differs from its module's defaults
         label = QtWidgets.QLabel(os.path.splitext(os.path.basename(path))[0], toolTip=path)
         label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred) # long name is cut, sidebar keeps its width
         properties_button = tool_button(cog_icon(), 'Properties')
@@ -115,7 +116,7 @@ class ScriptList(QtWidgets.QGroupBox):
         return [row.path for row in self.rows]
 
     def scripts(self):
-        ''' [(file path, parameters)] of the rows '''
+        ''' [(file path, Parameters)] of the rows '''
         return [(row.path, deepcopy(row.parameters)) for row in self.rows]
 
     def set_scripts(self, scripts):

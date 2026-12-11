@@ -18,10 +18,10 @@ class SystemIndicator(DataSourceInteraface):
     ''' System indicator is a wrapper around User indicator which provides all neccessary 
         methods for indicator to be integrated in simulation '''
 
-    def __init__(self, name="indicator", parameters: Dict = {}):
+    def __init__(self, name="indicator", parameters: Parameters = None):
         
         self.parameters = CommonParams()
-        self.set_user_parameters(parameters)
+        self.set_parameters(parameters or Parameters())
         self.name = name
         self.data = dm.data
         self.data_idx = 0
@@ -35,10 +35,10 @@ class SystemIndicator(DataSourceInteraface):
         else:
             return self.output[self.data_idx - item, 0] # a number, output is a column
 
-    def set_user_parameters(self, parameters: Dict):
-        update_from_dict(self.parameters, parameters)
-        for name, value in parameters.items():
-            # TODO: check if param name already exists - hasattr, or is in CommonParams
+    def set_parameters(self, parameters: Parameters):
+        update_from_dict(self.parameters, parameters.common)
+        for name, value in parameters.user.items():
+            # TODO: check if param name already exists - hasattr
             setattr(self, name, value)
 
     # TODO: Obsidian
@@ -98,11 +98,10 @@ class SystemIndicator(DataSourceInteraface):
 
 def get_default_parameters(indicator_module: str):
     '''
-    What an indicator from indicator_module has when it is given no parameters, for its settings: (parameters of its
-    module but visualization, {line name: VisualizationParams} - a line for each of 'visualization' parameter's)
+    What an indicator from indicator_module has when it is given no parameters, for its settings: (its module's user
+    parameters, {line name: VisualizationParams} - a line for each of its common 'visualization' parameter's)
     '''
-    parameters = dict(getattr(import_module(indicator_module), 'parameters', {}))
-    visualization = {key: value for key, value in parameters.items() if key == 'visualization'}
-    lines = SystemIndicator('defaults', visualization).parameters.visualization
-    parameters.pop('visualization', None)
-    return parameters, {f'Line {i + 1}': line for i, line in enumerate(lines)}
+    module = import_module(indicator_module)
+    common = getattr(module, 'common_parameters', {})
+    lines = SystemIndicator('defaults', Parameters(common=common)).parameters.visualization
+    return dict(getattr(module, 'parameters', {})), {f'Line {i + 1}': line for i, line in enumerate(lines)}

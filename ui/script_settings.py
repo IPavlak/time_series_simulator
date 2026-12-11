@@ -3,12 +3,13 @@ import ast
 from PyQt5 import QtGui, QtWidgets
 from PyQt5.QtCore import Qt
 
+from utils import Parameters
 from visualizations import LINE_STYLES
 
 '''
-Properties of a trader or indicator of the setup sidebar, MT4 like: Parameters tab - its module's parameters,
-Visualization tab - how each of its lines is drawn on the chart. Only what differs from its module's defaults is kept,
-given to it when the simulator is set up (Apply).
+Properties of a trader or indicator of the setup sidebar, MT4 like: Parameters tab - its module's user parameters,
+Visualization tab - how each of its lines is drawn on the chart (common 'visualization' parameter). Only what differs
+from its module's defaults is kept, given to it when the simulator is set up (Apply).
 '''
 
 MAX_LINE_WIDTH = 10
@@ -87,12 +88,13 @@ class ScriptSettingsDialog(QtWidgets.QDialog):
         '''
         defaults - (parameters, {line name: VisualizationParams}) of the script with no parameters given
                    (trader / indicator get_default_parameters)
-        parameters - given to it so far, what differs from defaults, as values() returns them
+        parameters - Parameters given to it so far, what differs from defaults, as values() returns them
         '''
         super().__init__(parent, windowTitle=f'{name} - {kind} properties')
         self.default_parameters = defaults[0]
         self.default_lines = {line: line_values(params) for line, params in defaults[1].items()}
-        self.values = None # set by OK
+        self.values = None # Parameters - set by OK
+        self.other_common = {} # common parameters the dialog doesn't edit (PERSIST) - kept as given
 
         # parameters - name: value, as MT4's Inputs
         self.fields = {name: ParameterField(value) for name, value in self.default_parameters.items()}
@@ -133,7 +135,7 @@ class ScriptSettingsDialog(QtWidgets.QDialog):
         self.reset_button = QtWidgets.QPushButton('Reset', autoDefault=False, toolTip='Defaults of its module')
         self.ok_button.clicked.connect(self.accept)
         self.cancel_button.clicked.connect(self.reject)
-        self.reset_button.clicked.connect(lambda: self.set_parameters({}))
+        self.reset_button.clicked.connect(lambda: self.set_parameters(Parameters()))
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch(1)
         for button in (self.ok_button, self.cancel_button, self.reset_button): # MT4's order
@@ -145,10 +147,11 @@ class ScriptSettingsDialog(QtWidgets.QDialog):
         self.set_parameters(parameters)
 
     def set_parameters(self, parameters):
-        ''' fields show defaults, overridden by parameters '''
+        ''' fields show defaults, overridden by parameters (Parameters) '''
         for name, field in self.fields.items():
-            field.set(parameters.get(name, self.default_parameters[name]))
-        given_lines = parameters.get('visualization', [])
+            field.set(parameters.user.get(name, self.default_parameters[name]))
+        given_lines = parameters.common.get('visualization', [])
+        self.other_common = {name: value for name, value in parameters.common.items() if name != 'visualization'}
         for i, (line, widgets) in enumerate(self.lines.items()):
             values = {**self.default_lines[line], **(given_lines[i] if i < len(given_lines) else {})}
             widgets['VISIBLE'].setChecked(values['VISIBLE'])
@@ -159,22 +162,22 @@ class ScriptSettingsDialog(QtWidgets.QDialog):
 
     def parameters(self):
         '''
-        What differs from the defaults: parameters by name, 'visualization' - all lines if any of them differs.
-        Raises ValueError naming the parameter with invalid value.
+        Parameters, what differs from the defaults: user ones by name, common 'visualization' - all lines if any of
+        them differs. Raises ValueError naming the parameter with invalid value.
         '''
-        parameters = {}
+        parameters = Parameters(common=dict(self.other_common))
         for name, field in self.fields.items():
             try:
                 value = field.value()
             except ValueError as e:
                 raise ValueError(f'{name}: {e}') from e
             if value != self.default_parameters[name]:
-                parameters[name] = value
+                parameters.user[name] = value
         lines = [{'VISIBLE': widgets['VISIBLE'].isChecked(), 'COLOR': widgets['COLOR'].color.name(),
                   'WIDTH': widgets['WIDTH'].value(), 'STYLE': widgets['STYLE'].currentText()}
                  for widgets in self.lines.values()]
         if lines != list(self.default_lines.values()):
-            parameters['visualization'] = lines
+            parameters.common['visualization'] = lines
         return parameters
 
     def accept(self):

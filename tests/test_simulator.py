@@ -7,6 +7,7 @@ import pandas as pd
 
 import data_manager as dm
 from data_manager import Timeframe
+from utils import Parameters
 from tests import helpers as h
 
 START, STOP = pd.Timestamp('2019-01-03 10:00'), pd.Timestamp('2019-01-03 15:00') # 5 H1 bars: 10:00 .. 14:00
@@ -101,8 +102,8 @@ class SetupTest(h.TestCase):
         sim = h.make_sim(spread=0.0002)
         self.assertEqual(sim.trader_handler.spread, 0.0002)
         with h.quiet():
-            sim.add_trader('a', h.scripted_trader_file(), {'plan': {'2019-01-03 10:00': [('BUY', 1000.0, 1.0, 2.0),
-                                                                                            ('SELL', 1000.0, 2.0, 1.0)]}})
+            sim.add_trader('a', h.scripted_trader_file(), Parameters({'plan': {'2019-01-03 10:00': [('BUY', 1000.0, 1.0, 2.0),
+                                                                                                       ('SELL', 1000.0, 2.0, 1.0)]}}))
             sim.add_trader('b', 'traders/trader_example1.py')
         self.assertEqual([t.spread for t in sim.trader_handler.traders.values()], [0.0002, 0.0002])
         h.step(sim)
@@ -230,7 +231,7 @@ class StepTest(h.TestCase):
     def test_steps_update_indicators_and_traders(self):
         with h.quiet():
             self.sim.add_indicator('ind', h.recording_indicator_file())
-            self.sim.add_trader('t', h.scripted_trader_file(), {'plan': {'2019-01-03 11:00': [('BUY', 1.0, 1.0, 2.0)]}})
+            self.sim.add_trader('t', h.scripted_trader_file(), Parameters({'plan': {'2019-01-03 11:00': [('BUY', 1.0, 1.0, 2.0)]}}))
         ind, = self.sim.indicator_handler.indicators.values()
         t, = self.sim.trader_handler.traders.values()
         h.step(self.sim, 2)
@@ -257,7 +258,7 @@ class StepTest(h.TestCase):
     def test_step_backward_right_after_setup(self):
         ''' was going one bar before the start frame, so traders that hadn't run yet traded on bars before start time '''
         with h.quiet():
-            self.sim.add_trader('t', h.scripted_trader_file(), {'plan': {'2019-01-03 08:00': [('BUY', 1.0, 1.0, 2.0)]}})
+            self.sim.add_trader('t', h.scripted_trader_file(), Parameters({'plan': {'2019-01-03 08:00': [('BUY', 1.0, 1.0, 2.0)]}}))
             self.sim.step_backward()
         t, = self.sim.trader_handler.traders.values()
         self.assertEqual(self.sim.frame_data.core_data_idx, self.start_idx)

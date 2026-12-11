@@ -15,6 +15,7 @@ h.qapp()
 import indicator  # noqa: E402
 import trader  # noqa: E402
 from ui.script_settings import ScriptSettingsDialog  # noqa: E402
+from utils import Parameters  # noqa: E402
 
 TRADER = '''
 from trader import SystemTrader
@@ -25,6 +26,9 @@ parameters = {
     'comment': 'abc',
     'enabled': True,
     'levels': [1, 2],
+}
+
+common_parameters = {
     'visualization': [{'COLOR': 'Green', 'STYLE': 'Dashed'}, {'COLOR': 'Red', 'WIDTH': 3}],
 }
 
@@ -48,7 +52,8 @@ class ScriptSettingsDialogTest(h.TestCase):
         cls.trader_file = h.write_module(TRADER, 'settings_trader')
 
     def open(self, parameters=None, module=None, defaults=trader.get_default_parameters, kind='trader'):
-        self.dialog = ScriptSettingsDialog('settings_trader', kind, defaults(module or self.trader_file), parameters or {})
+        self.dialog = ScriptSettingsDialog('settings_trader', kind, defaults(module or self.trader_file),
+                                           parameters or Parameters())
         self.dialog.show()
         h.process_events()
         return self.dialog
@@ -69,7 +74,7 @@ class ScriptSettingsDialogTest(h.TestCase):
 
     def test_parameters_show_module_defaults_in_editor_of_their_type(self):
         fields = self.open().fields
-        self.assertEqual(list(fields), ['period', 'level', 'comment', 'enabled', 'levels']) # not visualization
+        self.assertEqual(list(fields), ['period', 'level', 'comment', 'enabled', 'levels'])
         self.assertIsInstance(fields['period'].widget, QtWidgets.QSpinBox)
         self.assertEqual(fields['period'].widget.value(), 14)
         self.assertIsInstance(fields['enabled'].widget, QtWidgets.QCheckBox)
@@ -94,6 +99,19 @@ class ScriptSettingsDialogTest(h.TestCase):
         self.assertEqual({name: line(w) for name, w in dialog.lines.items()},
                          {'Line 1': {'VISIBLE': True, 'COLOR': DEFAULT_BLUE, 'WIDTH': 2, 'STYLE': 'Solid'}})
 
+    def test_indicator_lines_of_module_common_parameters(self):
+        module = h.write_module('''
+            from indicator import SystemIndicator
+            common_parameters = {'visualization': [{'COLOR': 'Green'}, {'STYLE': 'Dotted'}]}
+            class Two(SystemIndicator):
+                def calculate(self, data):
+                    return [data[0].Close]
+        ''')
+        dialog = self.open(module=module, defaults=indicator.get_default_parameters, kind='indicator')
+        self.assertEqual({name: line(w) for name, w in dialog.lines.items()},
+                         {'Line 1': {'VISIBLE': True, 'COLOR': GREEN, 'WIDTH': 2, 'STYLE': 'Solid'},
+                          'Line 2': {'VISIBLE': True, 'COLOR': DEFAULT_BLUE, 'WIDTH': 2, 'STYLE': 'Dotted'}})
+
     def test_module_without_parameters(self):
         bare = h.write_module('''
             from indicator import SystemIndicator
@@ -107,7 +125,7 @@ class ScriptSettingsDialogTest(h.TestCase):
         self.assertIn('This indicator has no parameters.', labels)
         self.assertEqual(list(dialog.lines), ['Line 1'])
         self.click(dialog.ok_button)
-        self.assertEqual(dialog.values, {})
+        self.assertEqual(dialog.values, Parameters())
 
     def test_ok_gives_only_parameters_that_differ_from_defaults(self):
         dialog = self.open()
@@ -117,7 +135,7 @@ class ScriptSettingsDialogTest(h.TestCase):
         dialog.fields['comment'].widget.setText('abc') # same as default
         self.click(dialog.ok_button)
         self.assertEqual(dialog.result(), QtWidgets.QDialog.Accepted)
-        self.assertEqual(dialog.values, {'period': 20, 'levels': [1, 2, {'x': None}], 'enabled': False})
+        self.assertEqual(dialog.values, Parameters({'period': 20, 'levels': [1, 2, {'x': None}], 'enabled': False}))
 
     def test_changed_line_gives_all_lines(self):
         ''' all of them - given lines replace module's 'visualization' '''
@@ -134,12 +152,12 @@ class ScriptSettingsDialogTest(h.TestCase):
         self.click(dialog.ok_button)
         buy = {'VISIBLE': True, 'COLOR': GREEN, 'WIDTH': 2, 'STYLE': 'Dashed'}
         sell = {'VISIBLE': True, 'COLOR': RED, 'WIDTH': 3, 'STYLE': 'Solid'}
-        self.assertEqual(dialog.values, {'visualization': [
-            buy, sell, buy, {'VISIBLE': False, 'COLOR': '#123456', 'WIDTH': 4, 'STYLE': 'Dotted'}]})
+        self.assertEqual(dialog.values, Parameters(common={'visualization': [
+            buy, sell, buy, {'VISIBLE': False, 'COLOR': '#123456', 'WIDTH': 4, 'STYLE': 'Dotted'}]}))
 
     def test_fields_show_given_parameters(self):
         hidden = {'VISIBLE': False, 'COLOR': '#00ff00', 'WIDTH': 5, 'STYLE': 'DashDot'}
-        dialog = self.open({'period': 3, 'level': 2.5, 'visualization': [{}, hidden]}) # given in part - rest default
+        dialog = self.open(Parameters({'period': 3, 'level': 2.5}, {'visualization': [{}, hidden]})) # given in part - rest default
         self.assertEqual((dialog.fields['period'].widget.value(), dialog.fields['level'].widget.text()), (3, '2.5'))
         self.assertEqual(line(dialog.lines['Sell']), hidden)
         self.assertEqual(line(dialog.lines['Buy'])['COLOR'], GREEN)
@@ -161,15 +179,23 @@ class ScriptSettingsDialogTest(h.TestCase):
         dialog.fields['levels'].widget.setText('(3, 4)')
         self.click(dialog.ok_button)
         self.assertFalse(dialog.isVisible())
-        self.assertEqual(dialog.values, {'level': 1.5, 'levels': (3, 4)})
+        self.assertEqual(dialog.values, Parameters({'level': 1.5, 'levels': (3, 4)}))
 
     def test_reset_puts_module_defaults_in_fields(self):
-        dialog = self.open({'period': 3, 'visualization': [{'VISIBLE': False}]})
+        dialog = self.open(Parameters({'period': 3}, {'visualization': [{'VISIBLE': False}], 'PERSIST': False}))
         self.click(dialog.reset_button)
         self.assertEqual(dialog.fields['period'].widget.value(), 14)
         self.assertTrue(dialog.lines['Buy']['VISIBLE'].isChecked())
         self.click(dialog.ok_button)
-        self.assertEqual(dialog.values, {})
+        self.assertEqual(dialog.values, Parameters()) # PERSIST too - module's default
+
+    def test_common_parameters_it_does_not_edit_are_kept(self):
+        given = Parameters(common={'PERSIST': False})
+        dialog = self.open(given)
+        dialog.fields['period'].widget.setValue(20)
+        self.click(dialog.ok_button)
+        self.assertEqual(dialog.values, Parameters({'period': 20}, {'PERSIST': False}))
+        self.assertEqual(given, Parameters(common={'PERSIST': False})) # not changed
 
     def test_cancel_gives_nothing(self):
         dialog = self.open()

@@ -16,6 +16,7 @@ from tests import helpers as h
 h.qapp()
 from data_manager import Timeframe  # noqa: E402
 from ui.setup_sidebar import ROOT, SetupSidebar  # noqa: E402
+from utils import Parameters  # noqa: E402
 
 
 EXAMPLE_TRADER = os.path.join(ROOT, 'traders', 'trader_example1.py')
@@ -108,7 +109,7 @@ class SetupSidebarTest(h.TestCase):
         dialog.fields['param1'].widget.setText('changed')
         self.click(dialog.ok_button)
         self.assertFalse(dialog.isVisible())
-        self.assertEqual(traders.scripts(), [(EXAMPLE_TRADER, {}), (EXAMPLE_TRADER, {'param1': 'changed'})])
+        self.assertEqual(traders.scripts(), [(EXAMPLE_TRADER, Parameters()), (EXAMPLE_TRADER, Parameters({'param1': 'changed'}))])
         self.assertEqual(self.sidebar.settings()['traders'], traders.scripts())
 
         self.click(row_button(traders.rows[1], 'Properties')) # shows them again, Cancel keeps them
@@ -116,7 +117,7 @@ class SetupSidebarTest(h.TestCase):
         self.assertEqual(dialog.fields['param1'].widget.text(), 'changed')
         dialog.fields['param1'].widget.setText('discarded')
         self.click(dialog.cancel_button)
-        self.assertEqual(traders.rows[1].parameters, {'param1': 'changed'})
+        self.assertEqual(traders.rows[1].parameters, Parameters({'param1': 'changed'}))
 
     def test_properties_dialog_of_indicator(self):
         self.unfold()
@@ -138,13 +139,16 @@ class SetupSidebarTest(h.TestCase):
 
     def test_set_settings_keeps_parameters_apart(self):
         ''' rows get copies - changing what settings() returned doesn't change the rows '''
-        parameters = {'levels': [1, 2]}
+        parameters = Parameters({'levels': [1, 2]}, {'visualization': [{'WIDTH': 3}]})
         self.sidebar.set_settings(dict(self.sidebar.settings(), traders=[('/t/a.py', parameters)]))
-        parameters['levels'].append(3)
+        parameters.user['levels'].append(3)
+        parameters.common['visualization'][0]['WIDTH'] = 4
         scripts = self.sidebar.settings()['traders']
-        self.assertEqual(scripts, [('/t/a.py', {'levels': [1, 2]})])
-        scripts[0][1]['levels'].append(4)
-        self.assertEqual(self.sidebar.traders.rows[0].parameters, {'levels': [1, 2]})
+        given = Parameters({'levels': [1, 2]}, {'visualization': [{'WIDTH': 3}]})
+        self.assertEqual(scripts, [('/t/a.py', given)])
+        scripts[0][1].user['levels'].append(4)
+        scripts[0][1].common['visualization'].append({})
+        self.assertEqual(self.sidebar.traders.rows[0].parameters, given)
 
     def test_import_data_file(self):
         self.unfold()
@@ -189,8 +193,8 @@ class SetupSidebarTest(h.TestCase):
         click_check(sidebar.use_ticks_check)
         click_check(sidebar.visualize_check)
         self.click(sidebar.apply_button)
-        self.assertEqual(applied, [{'data_file': 'data/EURUSD/EURUSD1.csv', 'traders': [('/t/a.py', {})],
-                                    'indicators': [('/i/x.py', {}), ('/i/y.py', {})],
+        self.assertEqual(applied, [{'data_file': 'data/EURUSD/EURUSD1.csv', 'traders': [('/t/a.py', Parameters())],
+                                    'indicators': [('/i/x.py', Parameters()), ('/i/y.py', Parameters())],
                                     'start_time': datetime.datetime(2019, 1, 3), 'stop_time': datetime.datetime(2019, 1, 6, 12, 30),
                                     'timeframe': Timeframe.M15, 'start_balance': 2500.5, 'spread': 0.0002, 'interval': 0.5,
                                     'use_ticks': True, 'visualize': False}])
@@ -215,7 +219,8 @@ class SetupSidebarTest(h.TestCase):
         sidebar = self.sidebar
         self.add_files(sidebar.traders, ['/t/old.py'])
         self.add_files(sidebar.indicators, ['/i/old1.py', '/i/old2.py'])
-        settings = {'data_file': '/d/GBPUSD1.csv', 'traders': [('/t/a.py', {'period': 3}), ('/t/b.py', {})], 'indicators': [],
+        settings = {'data_file': '/d/GBPUSD1.csv', 'traders': [('/t/a.py', Parameters({'period': 3})), ('/t/b.py', Parameters())],
+                    'indicators': [],
                     'start_time': datetime.datetime(2020, 5, 1, 8, 15), 'stop_time': datetime.datetime(2020, 6, 1),
                     'timeframe': Timeframe.D1, 'start_balance': 123.45, 'spread': 0.00012, 'interval': 1.5,
                     'use_ticks': True, 'visualize': False}

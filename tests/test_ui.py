@@ -19,7 +19,7 @@ from tests import helpers as h
 h.qapp()
 import data_manager as dm  # noqa: E402
 from data_manager import Timeframe  # noqa: E402
-from utils import FrameData  # noqa: E402
+from utils import FrameData, Parameters  # noqa: E402
 from tests.test_setup_sidebar import click_check  # noqa: E402
 from tests.test_report_widgets import data_file as scenario_file, PLAN, STATISTICS, report_values, results_rows  # noqa: E402
 
@@ -129,8 +129,8 @@ class AppTestCase(h.TestCase):
 class MainWindowTest(AppTestCase):
     def setUp(self):
         super().setUp()
-        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', {})],
-                             traders=[('ex', 'traders/trader_example1.py', {})])
+        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', Parameters())],
+                             traders=[('ex', 'traders/trader_example1.py', Parameters())])
         self.ui = self.app.ui
 
     def test_tester_tabs(self):
@@ -591,7 +591,7 @@ class ScenarioUiTest(AppTestCase):
 
     def test_report_results_and_graph_after_play(self):
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
-                             traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+                             traders=[('alpha', h.scripted_trader_file(), Parameters({'plan': PLAN}))])
         ui = self.app.ui
         ui.settingTabs.setCurrentWidget(ui.tab_2) # Report visible while playing
         self.play_to_end()
@@ -608,7 +608,7 @@ class ScenarioUiTest(AppTestCase):
         ''' orders made while the Results tab was hidden (app starts on Graph): opening it used to show the Time column
             at its empty-table width ("20…") until the widget was resized - when too few rows for a scroll bar '''
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
-                             traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+                             traders=[('alpha', h.scripted_trader_file(), Parameters({'plan': PLAN}))])
         ui = self.app.ui
         results = ui.results_widget
         self.step(2)
@@ -626,7 +626,7 @@ class ScenarioUiTest(AppTestCase):
             (pending order deleted, order closed before the visible bars) its old line stayed on the chart '''
         plan = {'2019-01-03 07:00': [('SELL_STOP', 1000.0, 1.1100, 1.0900, 1.1000)], '2019-01-03 08:00': [('close', 0)]}
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00',
-                             traders=[('alpha', h.scripted_trader_file(), {'plan': plan})])
+                             traders=[('alpha', h.scripted_trader_file(), Parameters({'plan': plan}))])
         self.step(7)
         self.assertEqual(len(drawn_paths(self.app.vis)), 1) # flat line at strike
         self.step(2)
@@ -637,7 +637,7 @@ class ScenarioUiTest(AppTestCase):
 
 class IndicatorPlotTest(AppTestCase):
     def test_indicator_line_follows_frames(self):
-        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', {})])
+        self.app = build_app(indicators=[('ind', 'indicators/indicator_example1.py', Parameters())])
         self.step(2)
         path, = drawn_paths(self.app.vis)
         last = path.path().elementAt(path.path().elementCount() - 1)
@@ -647,8 +647,8 @@ class IndicatorPlotTest(AppTestCase):
     def test_second_indicator_does_not_leave_a_frozen_line(self):
         ''' add_indicator redraws the initial frame with reset=True, and Visualization used to handle reset by
             forgetting plotters' path items (p.paths = []) while they stayed drawn in the scene '''
-        self.app = build_app(indicators=[('a', 'indicators/indicator_example1.py', {}),
-                                         ('b', 'indicators/indicator_example1.py', {})])
+        self.app = build_app(indicators=[('a', 'indicators/indicator_example1.py', Parameters()),
+                                         ('b', 'indicators/indicator_example1.py', Parameters())])
         self.step(2)
         self.assertEqual(len(path_items(self.app.vis)), 2)
 

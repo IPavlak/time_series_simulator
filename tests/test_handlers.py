@@ -7,7 +7,8 @@ import data_manager as dm
 from data_manager import Candle
 from indicator_handler import IndicatorHandler
 from trader_handler import TraderHandler
-from utils import FrameData
+from utils import FrameData, Parameters
+from visualizations import VisualizationParams
 from tests import helpers as h
 
 
@@ -27,7 +28,7 @@ class IndicatorHandlerTest(h.TestCase):
 
     def add(self, name='ind', params=None, path=None):
         with h.quiet():
-            return self.handler.add_indicator(name, path or self.path, params or {})
+            return self.handler.add_indicator(name, path or self.path, params)
 
     def test_add_indicator_with_default_parameters(self):
         ind = self.add()
@@ -37,19 +38,53 @@ class IndicatorHandlerTest(h.TestCase):
         self.assertEqual(list(self.handler.indicators.values()), [ind])
 
     def test_parameters_override_defaults(self):
-        ind = self.add(params={'shift': 0.5})
+        ind = self.add(params=Parameters({'shift': 0.5}))
         self.assertAlmostEqual(ind.output[40, 0], self.data[40].Close + 0.5)
 
     def test_undeclared_parameter_is_rejected(self):
         with self.assertRaises(ValueError):
-            self.add(params={'period': 5})
+            self.add(params=Parameters({'period': 5}))
         self.assertEqual(len(self.handler.indicators), 0)
 
-    def test_visualization_is_accepted_without_being_declared(self):
-        ''' every indicator has it - set in its properties dialog, also for modules that don't declare it '''
-        ind = self.add(params={'visualization': [{'COLOR': '#ff0000', 'STYLE': 'Dotted', 'VISIBLE': False}]})
+    def test_common_parameters_are_accepted_without_being_declared(self):
+        ''' every indicator has them (CommonParams) - set in its properties dialog, also for modules that don't declare them '''
+        ind = self.add(params=Parameters(common={'visualization': [{'COLOR': '#ff0000', 'STYLE': 'Dotted', 'VISIBLE': False}],
+                                                 'PERSIST': False}))
         line, = ind.parameters.visualization
         self.assertEqual((line.COLOR, line.STYLE, line.VISIBLE, line.WIDTH), ('#ff0000', 'Dotted', False, 2))
+        self.assertFalse(ind.parameters.PERSIST)
+        self.assertFalse(hasattr(ind, 'visualization')) # not an attribute, as user ones are
+
+    def test_parameters_of_the_other_kind_are_rejected(self):
+        ''' common one given as user one, user one as common one, common one that CommonParams doesn't have '''
+        for params in (Parameters({'visualization': []}), Parameters(common={'shift': 0.5}), Parameters(common={'COLOR': 'Red'})):
+            with self.subTest(params=params), self.assertRaisesRegex(ValueError, 'Invalid parameters'):
+                self.add(params=params)
+        self.assertEqual(len(self.handler.indicators), 0)
+
+    def test_parameters_have_to_be_parameters(self):
+        with self.assertRaisesRegex(TypeError, "Parameters of 'ind' are dict, not Parameters"):
+            self.add(params={'shift': 0.5})
+        self.assertEqual(len(self.handler.indicators), 0)
+
+    def test_module_common_parameters_are_defaults(self):
+        source = '''
+            from indicator import SystemIndicator
+            common_parameters = {common}
+            class Close(SystemIndicator):
+                def calculate(self, data):
+                    return [data[0].Close]
+        '''
+        path = h.write_module(source.format(common={'PERSIST': False, 'visualization': [{'COLOR': 'Green'}]}))
+        line, = self.add(path=path).parameters.visualization
+        self.assertEqual(line.COLOR, 'Green')
+        ind = self.add(path=path, params=Parameters(common={'visualization': [{'WIDTH': 4}]}))
+        line, = ind.parameters.visualization
+        self.assertFalse(ind.parameters.PERSIST) # module's
+        self.assertEqual((line.COLOR, line.WIDTH), (VisualizationParams.COLOR, 4)) # given 'visualization' replaces module's
+
+        with self.assertRaisesRegex(ValueError, 'Invalid parameters'): # module's are checked too - typo
+            self.add(path=h.write_module(source.format(common={'VISUALIZATION': []})))
 
     def test_indicator_without_calculate_is_rejected_when_added(self):
         ''' used to be accepted, then fail on the first frame - killing the sim thread on Play, aborting the app on a step '''
@@ -135,14 +170,15 @@ class IndicatorHandlerTest(h.TestCase):
                     pass
         ''')
         with self.assertRaises(ValueError):
-            self.add('first', {'size': 5}, path=path)
+            self.add('first', Parameters({'size': 5}), path=path)
         second = self.add('second', path=path)
         self.assertFalse(hasattr(second, 'size'))
 
     def test_dependencies_are_added_first_and_attached(self):
         path = h.write_module(f'''
             from indicator import SystemIndicator
-            dependencies = {{'base': {{'indicator': {self.path!r}, 'parameters': {{'shift': 1.0}}}}}}
+            dependencies = {{'base': {{'indicator': {self.path!r}, 'parameters': {{'shift': 1.0}},
+                                       'common_parameters': {{'PERSIST': False}}}}}}
             parameters = {{}}
             class Doubler(SystemIndicator):
                 def calculate(self, data):
@@ -153,7 +189,7 @@ class IndicatorHandlerTest(h.TestCase):
         self.assertIs(main, ind)
         self.assertIs(ind.base, base)
         self.assertEqual(base.name, 'base')
-        self.assertEqual(base.shift, 1.0)
+        self.assertEqual((base.shift, base.parameters.PERSIST, ind.parameters.PERSIST), (1.0, False, True))
         self.handler.update(frame_at(41))
         self.assertAlmostEqual(float(ind.output[41, 0]), (self.data[41].Close + 1.0) * 2)
 
@@ -191,7 +227,7 @@ class TraderHandlerTest(h.TestCase):
 
     def add(self, name='t', params=None, path=None):
         with h.quiet():
-            return self.handler.add_trader(name, path or self.path, params or {})
+            return self.handler.add_trader(name, path or self.path, params)
 
     def run_to(self, idx):
         with h.quiet():
@@ -213,7 +249,7 @@ class TraderHandlerTest(h.TestCase):
         self.assertEqual(len(self.handler.get_balance(40)), 41)
 
     def test_add_trader(self):
-        t = self.add(params={'plan': {'x': []}})
+        t = self.add(params=Parameters({'plan': {'x': []}}))
         self.assertEqual(type(t).__name__, 'ScriptedTrader')
         self.assertEqual(t.plan, {'x': []})
         self.assertEqual(t.input_parameters['plan'], {'x': []})
@@ -223,10 +259,13 @@ class TraderHandlerTest(h.TestCase):
 
     def test_undeclared_parameter_is_rejected(self):
         with self.assertRaises(ValueError):
-            self.add(params={'size': 5})
+            self.add(params=Parameters({'size': 5}))
+        self.assertEqual(len(self.handler.traders), 0)
+        with self.assertRaisesRegex(TypeError, "Parameters of 't' are dict, not Parameters"):
+            self.add(params={'plan': {}})
         self.assertEqual(len(self.handler.traders), 0)
 
-    def test_visualization_is_accepted_without_being_declared(self):
+    def test_common_parameters_are_accepted_without_being_declared(self):
         path = h.write_module('''
             from trader import SystemTrader
             parameters = {'period': 14}
@@ -234,18 +273,22 @@ class TraderHandlerTest(h.TestCase):
                 def calculate(self, data):
                     pass
         ''')
-        t = self.add(path=path, params={'visualization': [{'COLOR': 'Green'}, {'VISIBLE': False}]})
+        t = self.add(path=path, params=Parameters(common={'visualization': [{'COLOR': 'Green'}, {'VISIBLE': False}]}))
         self.assertEqual([(line.COLOR, line.VISIBLE) for line in t.parameters.visualization],
                          [('Green', True), ('Red', False), ('Green', True), ('Red', False)])
-        with self.assertRaises(ValueError): # others still have to be declared
-            self.add(path=path, params={'visualization': [], 'size': 5})
+        self.assertEqual(t.input_parameters, {'period': 14}) # Report shows user ones only
+        with self.assertRaises(ValueError): # user ones still have to be declared
+            self.add(path=path, params=Parameters({'size': 5}, {'visualization': []}))
+        with self.assertRaisesRegex(ValueError, 'COLOR'): # common ones have to be CommonParams'
+            self.add(path=path, params=Parameters(common={'COLOR': 'Green'}))
+        self.assertEqual(len(self.handler.traders), 1)
 
     def test_dependency_indicators_go_to_indicator_handler(self):
         ind_path = h.recording_indicator_file()
         path = h.write_module(f'''
             from trader import SystemTrader
             dependencies = {{'close': {{'indicator': {ind_path!r}, 'parameters': {{}}}}}}
-            parameters = {{'visualization': [{{}}, {{}}]}}
+            common_parameters = {{'visualization': [{{}}, {{}}]}}
             class T(SystemTrader):
                 def calculate(self, data):
                     self.seen = float(self.close[0])
@@ -260,8 +303,8 @@ class TraderHandlerTest(h.TestCase):
     def test_balance_follows_closed_profits_of_all_traders(self):
         d = lambda i: f'{self.data[i].Date:%Y-%m-%d %H:%M}'
         p = lambda i: self.data[i].Close
-        a = self.add('a', {'plan': {d(41): [('BUY', 1000.0, 1.0, 2.0)], d(45): [('close', 0)]}})
-        b = self.add('b', {'plan': {d(42): [('SELL', 2000.0, 2.0, 1.0)], d(44): [('close', 0)]}})
+        a = self.add('a', Parameters({'plan': {d(41): [('BUY', 1000.0, 1.0, 2.0)], d(45): [('close', 0)]}}))
+        b = self.add('b', Parameters({'plan': {d(42): [('SELL', 2000.0, 2.0, 1.0)], d(44): [('close', 0)]}}))
         self.run_to(46)
         profit_a = (p(45) - p(41)) * 1000.0
         profit_b = -(p(44) - p(42)) * 2000.0
@@ -275,8 +318,9 @@ class TraderHandlerTest(h.TestCase):
     def test_example_trader(self):
         t = self.add('ex', path='traders/trader_example1.py')
         self.assertEqual(t.param1, 'default_value1')
-        self.assertEqual(t.get_buy_vis_params()[0].COLOR, 'Blue')
-        self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Red')
+        self.assertEqual((t.get_buy_vis_params()[0].COLOR, t.get_buy_vis_params()[0].STYLE), ('Blue', 'Dashed')) # common_parameters
+        self.assertEqual((t.get_sell_vis_params()[0].COLOR, t.get_sell_vis_params()[0].STYLE), ('Red', 'Dashed'))
+        self.assertEqual(t.input_parameters, {'param1': 'default_value1'})
 
     def test_module_without_trader_class_is_rejected(self):
         ''' used to fail with "'NoneType' object is not callable" after its dependency indicators were added '''
@@ -324,7 +368,7 @@ class TraderHandlerTest(h.TestCase):
                 pass
         ''')
         with self.assertRaises(ValueError):
-            self.add('first', {'size': 5}, path=path)
+            self.add('first', Parameters({'size': 5}), path=path)
         second = self.add('second', path=path)
         self.assertFalse(hasattr(second, 'size'))
 

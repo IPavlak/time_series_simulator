@@ -26,6 +26,7 @@ from tests import helpers as h
 h.qapp()
 from ui.report_vis import ReportWidget, ResultsWidget, OperationsModel, Operation, MIN_PAD, RIGHT_MARGIN  # noqa: E402
 from trader import OrderType  # noqa: E402
+from utils import Parameters  # noqa: E402
 
 CLOSES = [1.1000, 1.1010, 1.1020, 1.1000, 1.0980, 1.1050, 1.1100, 1.1060, 1.1060, 1.1060, 1.1000, 1.1000, 1.1000, 1.1000]
 PLAN = {
@@ -81,7 +82,7 @@ def scenario_sim(use_ticks=False, traders=(('alpha', PLAN),), start='2019-01-03 
     sim = h.make_sim(data_file(), start=start, stop=stop, use_ticks=use_ticks, **kwargs)
     with h.quiet():
         for name, plan in traders:
-            sim.trader_handler.add_trader(name, h.scripted_trader_file(), {'plan': plan})
+            sim.trader_handler.add_trader(name, h.scripted_trader_file(), Parameters({'plan': plan}))
     return sim
 
 
@@ -240,7 +241,7 @@ class ReportWidgetTest(h.TestCase):
         report = ReportWidget(sim)
         report.set_init_frame(init_frame(sim))
         with h.quiet():
-            sim.trader_handler.add_trader('late', h.scripted_trader_file(), {})
+            sim.trader_handler.add_trader('late', h.scripted_trader_file(), Parameters())
         report.show()
         self.assertIn('late', report.toPlainText())
         report.close()
@@ -279,7 +280,7 @@ class ReportWidgetTest(h.TestCase):
         ''' with a few trader parameters (the scenario's long plan wraps and takes the whole width itself) '''
         sim = h.make_sim(data_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00')
         with h.quiet():
-            sim.trader_handler.add_trader('ex', 'traders/trader_example1.py', {})
+            sim.trader_handler.add_trader('ex', 'traders/trader_example1.py', Parameters())
         self.report.sim = sim
         self.report.set_init_frame(init_frame(sim))
         for width in (800, 900, 1400): # needs ~730 px at minimum padding with offscreen fonts

@@ -21,7 +21,7 @@ VISUALIZATION_LINES = ('Buy', 'Sell', 'Buy pending', 'Sell pending') # order of 
 class CommonParams:
     # PRICE_TYPE = 'Price Type'
     PERSIST = True
-    # trader's 'visualization' parameter updates them by position (VISUALIZATION_LINES)
+    # trader's common 'visualization' parameter updates them by position (VISUALIZATION_LINES)
     visualization = [_line('Blue'), _line('Red'), _line('Blue'), _line('Red')]
 
 def _with_pending_lines(visualization: List[Dict]) -> List[Dict]:
@@ -125,11 +125,11 @@ class SystemTrader():
     ''' System trader is a wrapper around User trader which provides all neccessary 
         methods for trader to be integrated in simulation '''
 
-    def __init__(self, name="trader", parameters: Dict = {}):
+    def __init__(self, name="trader", parameters: Parameters = None):
         
         self.parameters = CommonParams()
-        self.input_parameters = {} # parameters as given to trader - shown in report
-        self.set_parameters(parameters)
+        self.input_parameters = {} # user parameters as given to trader - shown in report
+        self.set_parameters(parameters or Parameters())
         # TODO: check vis params validity
         self.name = name
         self.data = dm.data
@@ -160,12 +160,13 @@ class SystemTrader():
     def pending_orders(self):
         return [order for order in self.orders.values() if order.status == OrderStatus.PENDING]
 
-    def set_parameters(self, parameters: Dict):
-        self.input_parameters.update(parameters)
-        if isinstance(parameters.get('visualization'), list):
-            parameters = {**parameters, 'visualization': _with_pending_lines(parameters['visualization'])}
-        update_from_dict(self.parameters, parameters)
-        for name, value in parameters.items():
+    def set_parameters(self, parameters: Parameters):
+        self.input_parameters.update(parameters.user)
+        common = parameters.common
+        if isinstance(common.get('visualization'), list):
+            common = {**common, 'visualization': _with_pending_lines(common['visualization'])}
+        update_from_dict(self.parameters, common)
+        for name, value in parameters.user.items():
             # TODO: check if param name already exists - hasattr
             setattr(self, name, value)
 
@@ -346,17 +347,16 @@ class SystemTrader():
         pass
 
 class SystemTraderBuy(SystemTrader, DataSourceInteraface):
-    def __init__(self, name="trader", parameters: Dict = {}):
+    def __init__(self, name="trader", parameters: Parameters = None):
         super().__init__(name, parameters)
 
 
 def get_default_parameters(trader_module: str):
     '''
-    What a trader from trader_module has when it is given no parameters, for its settings: (parameters of its module but
-    visualization, {line name: VisualizationParams} - VISUALIZATION_LINES)
+    What a trader from trader_module has when it is given no parameters, for its settings: (its module's user parameters,
+    {line name: VisualizationParams} - VISUALIZATION_LINES)
     '''
-    parameters = dict(getattr(import_module(trader_module), 'parameters', {}))
-    visualization = {key: value for key, value in parameters.items() if key == 'visualization'}
-    lines = SystemTrader('defaults', visualization).parameters.visualization
-    parameters.pop('visualization', None)
-    return parameters, dict(zip(VISUALIZATION_LINES, lines))
+    module = import_module(trader_module)
+    common = getattr(module, 'common_parameters', {})
+    lines = SystemTrader('defaults', Parameters(common=common)).parameters.visualization
+    return dict(getattr(module, 'parameters', {})), dict(zip(VISUALIZATION_LINES, lines))

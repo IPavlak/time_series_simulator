@@ -15,15 +15,15 @@ from ui.main_win_backend import UI
 from visualizations import Visualization
 from core_simulator import Simulator
 from data_manager import Timeframe
-from utils import FrameData
+from utils import FrameData, Parameters
 
 ########################################
 
 # Setup the app starts with, also what Reset shows until other settings are applied - named as SetupSidebar.settings()
 DEFAULT_SETTINGS = {
     'data_file': 'data/EURUSD/EURUSD1.csv', # M1 - all other timeframes are built from it
-    'traders': [('traders/trader_example1.py', {})], # (file, parameters different from its module's)
-    'indicators': [('indicators/indicator_example1.py', {})],
+    'traders': [('traders/trader_example1.py', Parameters())], # (file, parameters different from its module's)
+    'indicators': [('indicators/indicator_example1.py', Parameters())],
     'start_time': datetime(2019, 1, 3),
     'stop_time': datetime(2019, 1, 6),
     'timeframe': Timeframe.H1,

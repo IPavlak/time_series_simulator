@@ -18,11 +18,12 @@ h.qapp()
 import app  # noqa: E402
 import data_manager as dm  # noqa: E402
 from data_manager import Timeframe  # noqa: E402
+from utils import Parameters  # noqa: E402
 from tests.test_report_widgets import report_values, results_rows  # noqa: E402
 from tests.test_ui import AppTestCase, build_app, icon_is, path_items, visible_candles  # noqa: E402
 
 INDICATOR_FILE, TRADER_FILE = 'indicators/indicator_example1.py', 'traders/trader_example1.py'
-INDICATOR, TRADER = (INDICATOR_FILE, {}), (TRADER_FILE, {}) # with their modules' parameters
+INDICATOR, TRADER = (INDICATOR_FILE, Parameters()), (TRADER_FILE, Parameters()) # with their modules' parameters
 
 
 DOTTED_RED = {'VISIBLE': True, 'COLOR': '#ff0000', 'WIDTH': 3, 'STYLE': 'Dotted'}
@@ -196,9 +197,9 @@ class SimulatorSetupTest(SetupTestCase):
 
     def test_apply_gives_parameters_and_visualization_to_traders_and_indicators(self):
         ''' as properties dialog gives them - what differs from module's defaults, all lines if one differs '''
-        applied = settings(traders=[(TRADER_FILE, {'param1': 'x', 'visualization': [DOTTED_RED, HIDDEN, HIDDEN, HIDDEN]})],
-                           indicators=[(INDICATOR_FILE, {'visualization': [DOTTED_RED]}),
-                                       (INDICATOR_FILE, {'param1': 'y', 'visualization': [HIDDEN]})],
+        applied = settings(traders=[(TRADER_FILE, Parameters({'param1': 'x'}, {'visualization': [DOTTED_RED, HIDDEN, HIDDEN, HIDDEN]}))],
+                           indicators=[(INDICATOR_FILE, Parameters(common={'visualization': [DOTTED_RED]})),
+                                       (INDICATOR_FILE, Parameters({'param1': 'y'}, {'visualization': [HIDDEN]}))],
                            start_time=datetime.datetime(2019, 1, 4, 9), stop_time=datetime.datetime(2019, 1, 4, 14))
         self.build()
         self.apply(applied)
@@ -238,14 +239,14 @@ class SimulatorSetupTest(SetupTestCase):
             sidebar.start_balance_spin.setValue(1.0)
             sidebar.timeframe_combo.setCurrentText('D1')
             sidebar.traders.add(TRADER_FILE)
-            sidebar.indicators.add(INDICATOR_FILE, {'param1': 'other'})
+            sidebar.indicators.add(INDICATOR_FILE, Parameters({'param1': 'other'}))
             sidebar.data_file_edit.setText('/nowhere/X1.csv')
             sidebar.use_ticks_check.setChecked(True)
 
         edit()
         QTest.mouseClick(sidebar.reset_button, Qt.LeftButton) # nothing applied yet - settings the app started with
         self.assertEqual(sidebar.settings(), initial)
-        applied = settings(indicators=[(INDICATOR_FILE, {'param1': 'applied', 'visualization': [HIDDEN]})],
+        applied = settings(indicators=[(INDICATOR_FILE, Parameters({'param1': 'applied'}, {'visualization': [HIDDEN]}))],
                            timeframe=Timeframe.M30, start_balance=750.0, interval=2.0)
         self.apply(applied)
         edit()
@@ -291,14 +292,14 @@ class SimulatorSetupTest(SetupTestCase):
     def test_trader_that_does_not_load_keeps_simulator_from_starting(self):
         self.build()
         broken = h.write_module('def calculate(self, data:\n', 'broken_trader')
-        printed = self.apply(settings(traders=[(broken, {})], indicators=[INDICATOR]))
+        printed = self.apply(settings(traders=[(broken, Parameters())], indicators=[INDICATOR]))
         self.assertIn('SyntaxError', printed)
         self.assertIn('[App] Simulator cannot start', printed)
         self.assertFalse(self.sim.is_input_valid)
         self.play()
         self.assertFalse(self.sim.running)
         no_class = h.write_module('x = 1\n', 'no_class_indicator')
-        self.assertIn('No SystemIndicator subclass', self.apply(settings(indicators=[(no_class, {})])))
+        self.assertIn('No SystemIndicator subclass', self.apply(settings(indicators=[(no_class, Parameters())])))
         self.assertFalse(self.sim.is_input_valid)
         self.apply(settings(traders=[TRADER]))
         self.assert_set_up(settings(traders=[TRADER]))

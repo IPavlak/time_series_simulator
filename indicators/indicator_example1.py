@@ -3,15 +3,18 @@ from typing import List
 from indicator import SystemIndicator
 
 dependencies = {
-    #'indicator_name': {'indicator': 'indicator_module', 'parameters': {}}
+    #'indicator_name': {'indicator': 'indicator_module', 'parameters': {}, 'common_parameters': {}}
 }
 
 parameters = {
     'param1': 'default_value1',
-    # 'visualization': [
-    #     { 'COLOR': 'Blue' }
-    # ]
 }
+
+# common_parameters = {
+#     'visualization': [
+#         { 'COLOR': 'Blue' }
+#     ]
+# }
 
 class IndicatorExample(SystemIndicator):
     
