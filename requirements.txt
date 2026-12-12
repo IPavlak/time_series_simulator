@@ -1,0 +1,17 @@
+# Tested with Python 3.10 (Ubuntu 22.04) and 3.12 (Ubuntu 24.04)
+#
+# How to try newer versions:
+#   source .venv/bin/activate
+#   pip list --outdated                  # which packages have newer versions
+#   pip install --upgrade <package>      # one at a time for big (major) version jumps
+#   QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t .
+#   python app.py                        # also check by hand - tests don't cover how charts look
+# Works  -> write the new version below (pip freeze | grep -i <package>) and commit
+# Breaks -> pip install -r requirements.txt   (back to the versions below)
+# PyQt5 gets no new major versions - moving to PyQt6 needs code changes.
+#
+numpy==2.2.6
+pandas==2.3.3
+PyQt5==5.15.11
+PyQt5-Qt5==5.15.18
+PyQt5_sip==12.17.1

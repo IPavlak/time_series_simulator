@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+# Requires matplotlib and mplfinance (not in requirements.txt): pip install matplotlib mplfinance
+
 from ctypes import resize
 from time import sleep, time
 import numpy as np
