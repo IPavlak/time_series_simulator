@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+# Requires matplotlib and mplfinance (not in requirements.txt): pip install matplotlib mplfinance
+
 import pandas as pd
 import mplfinance as mpf
 import matplotlib.pyplot as plt

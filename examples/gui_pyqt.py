@@ -7,6 +7,8 @@
 #                                                                 #
 ###################################################################
 
+# Requires matplotlib (not in requirements.txt): pip install matplotlib
+
 import sys
 import os
 from PyQt5.QtWidgets import *
