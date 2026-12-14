@@ -6,6 +6,7 @@ import pandas as pd
 import data_manager as dm
 from data_manager import DataView
 from indicator import SystemIndicator
+from utils import Parameters
 from visualizations import VisualizationParams
 from tests import helpers as h
 
@@ -67,7 +68,7 @@ class SystemIndicatorTest(h.TestCase):
 
     def test_not_persistent_output_is_replaced_each_frame(self):
         ''' previous frame's outputs used to be cleared from the new bar index, leaving the oldest one (idx 49) behind '''
-        ind = ThreeBarIndicator('x', {'PERSIST': False})
+        ind = ThreeBarIndicator('x', Parameters(common={'PERSIST': False}))
         self.assertFalse(ind.parameters.PERSIST)
         ind.init(50)
         ind.update(input_for(51), 51)   # writes 49, 50, 51
@@ -79,7 +80,7 @@ class SystemIndicatorTest(h.TestCase):
         self.assertTrue(np.isnan(ind.output[52, 0]), ind.output[47:53, 0])
 
     def test_not_persistent_keeps_initialized_history(self):
-        ind = CloseIndicator('close', {'PERSIST': False})
+        ind = CloseIndicator('close', Parameters(common={'PERSIST': False}))
         ind.init(50, n=10)
         ind.update(input_for(51), 51)
         ind.update(input_for(52), 52)
@@ -89,7 +90,7 @@ class SystemIndicatorTest(h.TestCase):
 
     def test_not_persistent_output_in_same_bar(self):
         ''' tick mode: same bar updated again - previous output is replaced '''
-        ind = ThreeBarIndicator('x', {'PERSIST': False})
+        ind = ThreeBarIndicator('x', Parameters(common={'PERSIST': False}))
         ind.init(50)
         ind.update(input_for(51), 51)
         ind.update(input_for(51), 51)
@@ -132,14 +133,15 @@ class SystemIndicatorTest(h.TestCase):
         ind.update(input_for(51, candle), 51)
         self.assertEqual(ind.output[51, 0], 1.5)
 
-    def test_parameters_become_attributes(self):
-        ind = CloseIndicator('close', {'period': 14, 'visualization': [{'COLOR': 'Green'}]})
+    def test_user_parameters_become_attributes_common_ones_set_its_parameters(self):
+        ind = CloseIndicator('close', Parameters({'period': 14}, {'visualization': [{'COLOR': 'Green'}], 'PERSIST': False}))
         self.assertEqual(ind.period, 14)
-        self.assertEqual(ind.parameters.visualization[0].COLOR, 'Green')
+        self.assertEqual((ind.parameters.visualization[0].COLOR, ind.parameters.PERSIST), ('Green', False))
+        self.assertFalse(hasattr(ind, 'visualization') or hasattr(ind, 'PERSIST'))
 
     def test_visualization_parameters_are_per_indicator(self):
         ''' visualization list is a class attribute of CommonParams - used to be changed for every indicator '''
-        CloseIndicator('green', {'visualization': [{'COLOR': 'Green'}]})
+        CloseIndicator('green', Parameters(common={'visualization': [{'COLOR': 'Green'}]}))
         other = CloseIndicator('default')
         self.assertEqual(other.parameters.visualization[0].COLOR, VisualizationParams.COLOR)
 

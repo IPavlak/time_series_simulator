@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from trader import SystemTrader, Order, OrderType, OrderStatus, TraderOrderDataSourceWrapper
+from utils import Parameters
 from visualizations import VisualizationParams
 from tests import helpers as h
 
@@ -311,28 +312,29 @@ class OrderLifecycleTest(h.TestCase):
 
 
 class TraderParametersTest(h.TestCase):
-    def test_parameters_become_attributes_and_are_kept_for_report(self):
-        t = SystemTrader('t', {'period': 14, 'visualization': [{'COLOR': 'Blue'}, {'COLOR': 'Red'}]})
+    def test_user_parameters_become_attributes_and_are_kept_for_report(self):
+        t = SystemTrader('t', Parameters({'period': 14}, {'visualization': [{'COLOR': 'Green'}, {'COLOR': 'Yellow'}]}))
         self.assertEqual(t.period, 14)
-        self.assertEqual(t.input_parameters['period'], 14)
-        self.assertEqual(t.get_buy_vis_params()[0].COLOR, 'Blue')
-        self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Red')
+        self.assertEqual(t.input_parameters, {'period': 14}) # common ones are not shown in Report
+        self.assertFalse(hasattr(t, 'visualization'))
+        self.assertEqual(t.get_buy_vis_params()[0].COLOR, 'Green')
+        self.assertEqual(t.get_sell_vis_params()[0].COLOR, 'Yellow')
 
     def test_visualization_parameters_are_per_trader(self):
         ''' CommonParams.visualization is a class attribute - it used to be changed in place, so the second trader's
             colours overwrote the first one's (and its sell colour ended up being its own buy colour) '''
-        a = SystemTrader('a', {'visualization': [{'COLOR': 'Blue'}, {'COLOR': 'Red'}]})
-        b = SystemTrader('b', {'visualization': [{'COLOR': 'Green'}, {'COLOR': 'Yellow'}]})
+        a = SystemTrader('a', Parameters(common={'visualization': [{'COLOR': 'Blue'}, {'COLOR': 'Red'}]}))
+        b = SystemTrader('b', Parameters(common={'visualization': [{'COLOR': 'Green'}, {'COLOR': 'Yellow'}]}))
         colors = [p.get_buy_vis_params()[0].COLOR for p in (a, b)] + [p.get_sell_vis_params()[0].COLOR for p in (a, b)]
         self.assertEqual(colors, ['Blue', 'Green', 'Red', 'Yellow'])
 
     def test_trader_without_visualization_parameters(self):
         ''' a trader module without 'visualization' (2 entries) used to make add_trader fail with IndexError '''
-        t = SystemTrader('t', {})
+        t = SystemTrader('t')
         self.assertEqual((t.get_buy_vis_params()[0].COLOR, t.get_sell_vis_params()[0].COLOR), ('Blue', 'Red'))
-        buy_only = SystemTrader('b', {'visualization': [{'COLOR': 'Green', 'STYLE': 'Dashed'}]})
+        buy_only = SystemTrader('b', Parameters(common={'visualization': [{'COLOR': 'Green', 'STYLE': 'Dashed'}]}))
         self.assertEqual((buy_only.get_buy_vis_params()[0].COLOR, buy_only.get_sell_vis_params()[0].COLOR), ('Green', 'Red'))
-        self.assertEqual(SystemTrader('c', {}).get_buy_vis_params()[0].COLOR, 'Blue') # defaults not changed
+        self.assertEqual(SystemTrader('c').get_buy_vis_params()[0].COLOR, 'Blue') # defaults not changed
 
 
 class OrderDataSourceTest(h.TestCase):

@@ -4,9 +4,18 @@ import numpy as np
 import pandas as pd
 import data_manager as dm
 
+DEFAULT_LINE_COLOR = '#0000ff'
+DEFAULT_LINE_WIDTH = 2
+MIN_LABEL_GAP = 4 # px between labels of the balance axis
+
+
 class BalanceWidget(QtWidgets.QWidget):
     def __init__(self, trader_handler, visualization, parent=None):
         super().__init__(parent)
+        self.line_color = QtGui.QColor(DEFAULT_LINE_COLOR)
+        self.line_width = DEFAULT_LINE_WIDTH
+        self.settings_dialog = GraphSettingsDialog(self)
+        self.settings_dialog.accepted.connect(self.apply_settings)
         self.trader_handler = trader_handler
         self.visualization = visualization
         self.data_idx = 0
@@ -14,6 +23,15 @@ class BalanceWidget(QtWidgets.QWidget):
         self.data = dm.data
         self.init_time = None
         self.start_idx = 0
+
+    def open_settings(self):
+        ''' fields show the current settings - edits of a canceled dialog are gone '''
+        self.settings_dialog.set_values(self.line_color, self.line_width)
+        self.settings_dialog.open()
+
+    def apply_settings(self):
+        self.line_color, self.line_width = self.settings_dialog.values()
+        self.update()
 
     def set_init_frame(self, frame_data):
         """Called when simulation is initialized"""
@@ -87,18 +105,22 @@ class BalanceWidget(QtWidgets.QWidget):
         font = painter.font()
         font.setPointSize(8)
         painter.setFont(font)
+        label_spacing = painter.fontMetrics().height() + MIN_LABEL_GAP
+        last_label_y = None
 
         for i in range(num_h_lines + 1):
             y_val = plot_min + (plot_range * i / num_h_lines)
             y = plot_rect.bottom() - (y_val - plot_min) * scale_y
-            
+
             # Line
             painter.setPen(QtGui.QPen(QtGui.QColor(220, 220, 220), 1, Qt.DotLine))
             painter.drawLine(QtCore.QPointF(plot_rect.left(), y), QtCore.QPointF(plot_rect.right(), y))
-            
-            # Label
-            painter.setPen(Qt.black)
-            painter.drawText(int(plot_rect.right() + 5), int(y + 5), f"{y_val:.2f}")
+
+            # Label - bottom and top always, one between only with room to the label below and to the top one
+            if i in (0, num_h_lines) or (last_label_y - y >= label_spacing and y - plot_rect.top() >= label_spacing):
+                painter.setPen(Qt.black)
+                painter.drawText(int(plot_rect.right() + 5), int(y + 5), f"{y_val:.2f}")
+                last_label_y = y
         
         # Vertical grid lines (time)
         num_v_lines = 5
@@ -129,7 +151,7 @@ class BalanceWidget(QtWidgets.QWidget):
             path.moveTo(points[0])
             for p in points[1:]:
                 path.lineTo(p)
-            painter.setPen(QtGui.QPen(Qt.blue, 2))
+            painter.setPen(QtGui.QPen(self.line_color, self.line_width))
             painter.drawPath(path)
             
         # Draw Axes box
@@ -190,3 +212,50 @@ class BalanceWidget(QtWidgets.QWidget):
                     y_pos = int(plot_rect.bottom() - 10)
             
             painter.drawText(x_pos, y_pos, f"Current: {current_val:.2f}")
+
+
+class GraphSettingsDialog(QtWidgets.QDialog):
+    ''' Line color and width - MT4 like: OK applies, Cancel discards, Reset puts the defaults in the fields '''
+    def __init__(self, parent=None):
+        super().__init__(parent, windowTitle='Graph settings')
+        self.color = QtGui.QColor(DEFAULT_LINE_COLOR)
+        self.color_button = QtWidgets.QPushButton(autoDefault=False) # Enter is OK
+        self.color_button.clicked.connect(self.pick_color)
+        self.width_spin = QtWidgets.QSpinBox(minimum=1, maximum=10)
+        form = QtWidgets.QFormLayout()
+        form.addRow('Line color:', self.color_button)
+        form.addRow('Line width:', self.width_spin)
+
+        self.ok_button = QtWidgets.QPushButton('OK', default=True)
+        self.cancel_button = QtWidgets.QPushButton('Cancel', autoDefault=False)
+        self.reset_button = QtWidgets.QPushButton('Reset', autoDefault=False)
+        self.ok_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+        self.reset_button.clicked.connect(lambda: self.set_values(DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH))
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        for button in (self.ok_button, self.cancel_button, self.reset_button): # MT4's order
+            buttons.addWidget(button)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        layout.addLayout(form)
+        layout.addLayout(buttons)
+        self.set_values(DEFAULT_LINE_COLOR, DEFAULT_LINE_WIDTH)
+
+    def set_values(self, color, width):
+        self.color = QtGui.QColor(color)
+        swatch = QtGui.QPixmap(32, 12)
+        swatch.fill(self.color)
+        self.color_button.setIcon(QtGui.QIcon(swatch))
+        self.color_button.setIconSize(swatch.size())
+        self.color_button.setText(self.color.name())
+        self.width_spin.setValue(width)
+
+    def values(self):
+        return QtGui.QColor(self.color), self.width_spin.value()
+
+    def pick_color(self):
+        color = QtWidgets.QColorDialog.getColor(self.color, self, 'Line color')
+        if color.isValid(): # invalid when the color dialog was canceled
+            self.set_values(color, self.width_spin.value())

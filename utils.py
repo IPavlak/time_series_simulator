@@ -1,5 +1,18 @@
 from copy import copy as _copy # underscore - modules do "from utils import *"
+from dataclasses import dataclass as _dataclass, field as _field
 from importlib import util
+
+@_dataclass
+class Parameters:
+    '''
+    Parameters of a trader / indicator. Given to add_trader / add_indicator - what differs from its module's defaults,
+    handler adds the defaults before it creates the trader / indicator:
+    user - its own, declared by its module's 'parameters', set as its attributes (self.period)
+    common - every trader / indicator has them (CommonParams: PERSIST, visualization), module's defaults of them are
+             in its 'common_parameters'
+    '''
+    user: dict = _field(default_factory=dict)
+    common: dict = _field(default_factory=dict)
 
 class FrameData:
     ''' Index of current candle - core data is data used by core simulator '''

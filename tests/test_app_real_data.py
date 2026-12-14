@@ -1,6 +1,6 @@
 '''
-End to end with the app's own configuration (app.runSim: EURUSD M1 data as H1 bars, example indicator and trader),
-played through the whole UI. Skipped when the data file is not there.
+End to end with the app's own configuration (app.DEFAULT_SETTINGS: EURUSD M1 data as H1 bars, example indicator and
+trader), played through the whole UI. Skipped when the data file is not there.
 '''
 import os
 import unittest
@@ -14,20 +14,24 @@ from tests import helpers as h
 h.qapp()
 import app  # noqa: E402
 import data_manager as dm  # noqa: E402
+from data_manager import Timeframe  # noqa: E402
 from trader import OrderStatus  # noqa: E402
+from tests.test_app_setup import expected_setup, simulator_setup  # noqa: E402
 from tests.test_report_widgets import report_values, results_rows  # noqa: E402
 from tests.test_ui import build_app, visible_candles  # noqa: E402
 
+DATA_FILE = app.DEFAULT_SETTINGS['data_file']
 
-@unittest.skipUnless(os.path.exists(app.data_file), f'{app.data_file} not found')
+
+@unittest.skipUnless(os.path.exists(DATA_FILE), f'{DATA_FILE} not found')
 class AppRealDataTest(h.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = build_app(h.ramp_csv()) # replaced by runSim's setup below
-        app.sim = cls.app.sim
+        cls.app = build_app(h.ramp_csv()) # set up again with app's settings below
         with h.quiet():
-            app.runSim()
+            app.SimulatorSetup(cls.app.sim, cls.app.vis, cls.app.ui, cls.app.comm)
         cls.sim, cls.ui = cls.app.sim, cls.app.ui
+        cls.sidebar_settings, cls.sim_setup = cls.ui.setup_sidebar.settings(), simulator_setup(cls.sim) # before interval 0
         cls.start_idx = cls.sim.frame_data.core_data_idx
         cls.sim.interval = 0.0
         cls.ui.settingTabs.setCurrentWidget(cls.ui.tab_2) # Report visible while playing
@@ -43,11 +47,18 @@ class AppRealDataTest(h.TestCase):
         cls.ui.deleteLater()
 
     def test_configuration(self):
-        self.assertEqual(dm.data.data_file, app.data_file)
-        self.assertEqual(dm.data.timeframe, app.timeframe)
+        self.assertEqual(dm.data.data_file, DATA_FILE)
+        self.assertEqual(dm.data.timeframe, Timeframe.H1)
         self.assertEqual(dm.data[self.start_idx].Date, pd.Timestamp('2019-01-02 23:00'))
         self.assertEqual(len(self.sim.indicator_handler.indicators), 1)
         self.assertEqual(len(self.sim.trader_handler.traders), 1)
+
+    def test_sidebar_shows_simulator_setup(self):
+        self.assertEqual(self.sidebar_settings, app.DEFAULT_SETTINGS)
+        self.assertEqual(self.sim_setup, expected_setup(app.DEFAULT_SETTINGS))
+        start, end = app.data_time_range(DATA_FILE) # From and To within the data
+        self.assertEqual(self.ui.setup_sidebar.start_edit.minimumDateTime().toPyDateTime(), start)
+        self.assertEqual(self.ui.setup_sidebar.stop_edit.maximumDateTime().toPyDateTime(), end)
 
     def test_played_to_last_bar_before_stop(self):
         last = dm.data.get_idx(self.sim.stop_time, 'GREATER_OR_EQUAL') - 1

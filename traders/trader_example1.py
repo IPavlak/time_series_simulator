@@ -3,11 +3,14 @@ from typing import List
 from trader import SystemTrader, OrderStatus, OrderType
 
 dependencies = {
-    #'indicator_name': {'indicator': 'indicator_module', 'parameters': {}}
+    #'indicator_name': {'indicator': 'indicator_module', 'parameters': {}, 'common_parameters': {}}
 }
 
 parameters = {
     'param1': 'default_value1',
+}
+
+common_parameters = {
     'visualization': [
         { 'COLOR': 'Blue', 'STYLE': 'Dashed' }, # BUY
         { 'COLOR': 'Red', 'STYLE': 'Dashed' }   # SELL
