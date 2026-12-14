@@ -38,8 +38,8 @@ class SetupTest(h.TestCase):
         self.assertEqual(init.core_data_idx, f.core_data_idx)
         self.assertEqual(sim.indicator_handler.data_idx, f.core_data_idx)
         self.assertEqual(sim.trader_handler.data_idx, f.core_data_idx)
-        self.assertEqual(float(sim.trader_handler.get_balance()[f.core_data_idx, 0]), 10000.0)
-        self.assertTrue(np.isnan(sim.trader_handler.get_balance()[f.core_data_idx + 1, 0]))
+        self.assertEqual(sim.trader_handler.get_balance()[f.core_data_idx], 10000.0)
+        self.assertTrue(np.isnan(sim.trader_handler.get_balance()[f.core_data_idx + 1]))
 
     def test_start_time_between_bars(self):
         sim = h.make_sim(start='2019-01-03 10:30')
@@ -96,7 +96,7 @@ class SetupTest(h.TestCase):
     def test_start_balance(self):
         sim = h.make_sim(balance=2500.0)
         self.assertEqual(sim.trader_handler.start_balance, 2500.0)
-        self.assertEqual(float(sim.trader_handler.get_balance()[0, 0]), 2500.0)
+        self.assertEqual(sim.trader_handler.get_balance()[0], 2500.0)
 
     def test_spread_goes_to_every_trader(self):
         ''' simulator setting, passed through the trader handler - also to traders added before setup runs again '''

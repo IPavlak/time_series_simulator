@@ -242,7 +242,7 @@ class TraderHandlerTest(h.TestCase):
         self.assertEqual((self.handler.spread, before.spread, after.spread), (0.0003, 0.0003, 0.0003))
 
     def test_init_frame_balance(self):
-        b = self.handler.get_balance()[:, 0]
+        b = self.handler.get_balance()
         self.assertEqual(len(b), len(self.data))
         self.assertTrue((b[:41] == 5000.0).all())
         self.assertTrue(np.isnan(b[41:]).all())
@@ -253,8 +253,8 @@ class TraderHandlerTest(h.TestCase):
         self.assertEqual(type(t).__name__, 'ScriptedTrader')
         self.assertEqual(t.plan, {'x': []})
         self.assertEqual(t.input_parameters['plan'], {'x': []})
-        self.assertEqual(list(t.profit[:41, 0]), [0.0] * 41)
-        self.assertTrue(np.isnan(t.profit[41:, 0]).all())
+        self.assertEqual(list(t.profit[:41]), [0.0] * 41)
+        self.assertTrue(np.isnan(t.profit[41:]).all())
         self.assertEqual(list(self.handler.traders.values()), [t])
 
     def test_undeclared_parameter_is_rejected(self):
@@ -308,12 +308,12 @@ class TraderHandlerTest(h.TestCase):
         self.run_to(46)
         profit_a = (p(45) - p(41)) * 1000.0
         profit_b = -(p(44) - p(42)) * 2000.0
-        balance = self.handler.get_balance()[:, 0]
+        balance = self.handler.get_balance()
         self.assertAlmostEqual(balance[43], 5000.0)
         self.assertAlmostEqual(balance[44], 5000.0 + profit_b)
         self.assertAlmostEqual(balance[46], 5000.0 + profit_a + profit_b)
-        self.assertAlmostEqual(float(self.handler._get_balance(46, 'a')), 5000.0 + profit_a)
-        self.assertAlmostEqual(float(self.handler._get_balance(46, 'b')), 5000.0 + profit_b)
+        self.assertAlmostEqual(self.handler._get_balance(46, 'a'), 5000.0 + profit_a)
+        self.assertAlmostEqual(self.handler._get_balance(46, 'b'), 5000.0 + profit_b)
 
     def test_example_trader(self):
         t = self.add('ex', path='traders/trader_example1.py')

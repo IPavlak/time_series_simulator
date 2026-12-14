@@ -42,7 +42,7 @@ class BalanceWidget(QtWidgets.QWidget):
 
     def update_data(self, frame_data):
         self.data_idx = frame_data.core_data_idx
-        self.balance = self.trader_handler.get_balance(self.data_idx).flatten()
+        self.balance = self.trader_handler.get_balance(self.data_idx)
         self.update()
 
     def paintEvent(self, event):

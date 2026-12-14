@@ -193,7 +193,7 @@ class OperationsTest(h.TestCase):
         for o in self.a.active_orders:
             self.a.close_order(o.id)
         last = get_operations(self.handler)[-1]
-        self.assertAlmostEqual(last.balance, 10000.0 + float(self.a.get_profit(2)))
+        self.assertAlmostEqual(last.balance, 10000.0 + self.a.get_profit(2))
 
 
 class StatisticsTest(unittest.TestCase):

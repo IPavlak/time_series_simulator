@@ -146,7 +146,8 @@ class OrderLifecycleTest(h.TestCase):
         self.assertEqual(self.get(o).status, OrderStatus.CLOSED)
         self.assertEqual((self.get(o).close_price, self.get(o).close_time), (1.1250, T[3]))
         self.assertAlmostEqual(self.get(o).profit, 25.0)
-        self.assertAlmostEqual(float(self.t.get_profit(3)), 25.0)
+        self.assertAlmostEqual(self.t.get_profit(3), 25.0)
+        self.assertEqual(f'{self.t.get_profit(3):.2f}', '25.00') # a number - used to be a 1-element array, which can't be formatted
 
     def test_buy_stop_loss(self):
         self.at(1, 1.10)
@@ -166,7 +167,7 @@ class OrderLifecycleTest(h.TestCase):
         self.at(3, 1.09)
         self.assertEqual(self.get(tp).status, OrderStatus.CLOSED)
         self.assertAlmostEqual(self.get(tp).profit, 10.0)
-        self.assertAlmostEqual(float(self.t.get_profit(3)), 0.0)
+        self.assertAlmostEqual(self.t.get_profit(3), 0.0)
 
     def test_spread_is_paid(self):
         self.t.spread = 0.0002
@@ -235,11 +236,11 @@ class OrderLifecycleTest(h.TestCase):
         self.t.close_order(o.id)
         self.assertEqual(self.get(o).status, OrderStatus.CLOSED)
         self.assertEqual((self.get(o).close_price, self.get(o).close_time), (1.105, T[2]))
-        self.assertAlmostEqual(float(self.t.get_profit(2)), 5.0)
+        self.assertAlmostEqual(self.t.get_profit(2), 5.0)
         with h.quiet() as out:
             self.t.close_order(o.id)
         self.assertIn('already closed', out.getvalue())
-        self.assertAlmostEqual(float(self.t.get_profit(2)), 5.0) # not counted twice
+        self.assertAlmostEqual(self.t.get_profit(2), 5.0) # not counted twice
 
     def test_close_pending_order_deletes_it(self):
         self.at(1, 1.10)
@@ -248,7 +249,7 @@ class OrderLifecycleTest(h.TestCase):
         self.t.close_order(o.id)
         self.assertEqual(self.get(o).status, OrderStatus.DELETED)
         self.assertEqual((self.get(o).close_price, self.get(o).close_time), (1.0950, T[2]))
-        self.assertAlmostEqual(float(self.t.get_profit(2)), 0.0)
+        self.assertAlmostEqual(self.t.get_profit(2), 0.0)
         with h.quiet() as out:
             self.t.close_order(o.id)
         self.assertIn('deleted', out.getvalue())
@@ -282,13 +283,13 @@ class OrderLifecycleTest(h.TestCase):
         o2 = self.create(BUY, 1000.0, 1.09, 1.12)
         self.at(12, 1.09)      # s/l, -10 at bar 12
         self.at(15, 1.10)
-        p = self.t.profit[:, 0]
+        p = self.t.profit
         self.assertTrue(np.isnan(p[16:]).all())
         self.assertEqual(list(p[0:5]), [0.0] * 5) # gaps filled when trader is updated
         self.assertAlmostEqual(p[5], 20.0)
         self.assertTrue(np.allclose(p[6:12], 20.0))
         self.assertTrue(np.allclose(p[12:16], 10.0))
-        self.assertAlmostEqual(float(self.t.get_profit(30)), 10.0) # walks back over not yet simulated bars
+        self.assertAlmostEqual(self.t.get_profit(30), 10.0) # walks back over not yet simulated bars
         self.assertEqual(self.t.get_profit() is self.t.profit, True)
 
     def test_last_order(self):

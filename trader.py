@@ -315,8 +315,7 @@ class SystemTrader():
         
 
     def init(self, init_idx, n=1):
-        self.profit = np.zeros((self.data.shape[0], 1))
-        self.profit[:] = np.nan
+        self.profit = np.full(self.data.shape[0], np.nan)
         self.profit[0:init_idx+1] = 0.0
 
         init_start_idx = max(1, init_idx-n)

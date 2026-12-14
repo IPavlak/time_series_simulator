@@ -185,7 +185,7 @@ class ReportWidgetTest(h.TestCase):
         results = ResultsWidget(self.sim.trader_handler)
         results.show()
         play(self.sim, [self.report, results], 11)
-        balance = float(self.sim.trader_handler.get_balance()[self.sim.frame_data.core_data_idx, 0])
+        balance = self.sim.trader_handler.get_balance()[self.sim.frame_data.core_data_idx]
         last_balance = [r[9] for r in results_rows(results) if r[9]][-1]
         net = float(report_values(self.report)['Total net profit'])
         self.assertAlmostEqual(balance, float(last_balance))

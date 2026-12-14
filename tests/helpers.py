@@ -267,7 +267,7 @@ def new_trader(cls=None, spread=0.0, size=200, name='t', parameters=None):
     import trader
     cls = cls or trader.SystemTrader
     t = cls(name, parameters or {})
-    t.profit = np.full((size, 1), np.nan)
+    t.profit = np.full(size, np.nan)
     t.profit[0] = 0.0
     t.spread = spread
     return t

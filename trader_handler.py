@@ -33,8 +33,7 @@ class TraderHandler:
 
     # must be called before add_trader to set init data_idx
     def set_init_frame(self, data_idx):
-        self.account_balance = np.zeros((self.data.shape[0], 1))
-        self.account_balance[:] = np.nan
+        self.account_balance = np.full(self.data.shape[0], np.nan)
         self.data_idx = data_idx
         self.account_balance[0:self.data_idx+1] = self.start_balance
 
