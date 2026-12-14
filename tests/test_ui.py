@@ -637,8 +637,8 @@ class ScenarioUiTest(AppTestCase):
             what a visualized run does '''
         def play(visualize):
             self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00', visualize=visualize,
-                                 indicators=[('ind', 'indicators/indicator_example1.py', {})],
-                                 traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+                                 indicators=[('ind', 'indicators/indicator_example1.py', Parameters())],
+                                 traders=[('alpha', h.scripted_trader_file(), Parameters({'plan': PLAN}))])
             ui, vis, sim = self.app.ui, self.app.vis, self.app.sim
             update = sim.indicator_handler.update
             sim.indicator_handler.update = lambda frame_data: (time.sleep(0.03), update(frame_data)) # progress shows midway
@@ -682,7 +682,7 @@ class ScenarioUiTest(AppTestCase):
         ''' Report open while playing without visualization - resizing and tab fullscreen used to rebuild it from the trades
             made so far: only the progress bar shows the run, the report comes with the frame it pauses or ends at '''
         self.app = build_app(scenario_file(), start='2019-01-03 01:00', stop='2019-01-03 12:00', visualize=False,
-                             traders=[('alpha', h.scripted_trader_file(), {'plan': PLAN})])
+                             traders=[('alpha', h.scripted_trader_file(), Parameters({'plan': PLAN}))])
         ui, sim = self.app.ui, self.app.sim
         trader, = sim.trader_handler.traders.values()
         update = sim.indicator_handler.update
