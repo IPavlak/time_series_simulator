@@ -29,6 +29,14 @@ class ReadCsvCachedTest(unittest.TestCase):
         self.assertEqual(df.index[0], pd.Timestamp('2019-01-02 00:00'))
         self.assertEqual(list(df.columns), ['Open', 'High', 'Low', 'Close', 'Volume'])
 
+    def test_reads_mt5_export_same_as_mt4(self):
+        mt5 = os.path.join(self.dir, 'X_M1_201901020000_201901020004.csv')
+        with open(mt5, 'w', newline='') as f:
+            f.write('<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>\r\n')
+            for i in range(5):
+                f.write(f'2019.01.02\t00:0{i}:00\t1.10000\t1.20000\t1.00000\t1.15000\t{i}\t0\t7\r\n')
+        pd.testing.assert_frame_equal(read_csv_cached(mt5), read_csv_cached(self.csv))
+
     def test_creates_pickle_next_to_csv(self):
         read_csv_cached(self.csv)
         self.assertTrue(os.path.exists(self.pkl))

@@ -16,6 +16,20 @@ class Timeframe(Enum):
     W1 = 'W-SUN' # weeks start on Sunday, same as MT4
 
 
+def read_csv(file: str) -> pd.DataFrame:
+    ''' Bars indexed by time, columns Open, High, Low, Close, Volume. Reads MT4 and MT5 history exports. '''
+    with open(file) as f:
+        mt5 = f.readline().startswith('<DATE>')
+    if not mt5: # MT4: Date,Open,High,Low,Close,Volume
+        return pd.read_csv(file, index_col=0, parse_dates=True)
+    # MT5: <DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL> <VOL> <SPREAD>, tab separated
+    data = pd.read_csv(file, sep='\t')
+    data.index = pd.DatetimeIndex(pd.to_datetime(data['<DATE>'] + ' ' + data['<TIME>'], format='%Y.%m.%d %H:%M:%S'),
+                                  name='Date')
+    data = data.rename(columns={'<OPEN>': 'Open', '<HIGH>': 'High', '<LOW>': 'Low', '<CLOSE>': 'Close',
+                                '<TICKVOL>': 'Volume'}) # MT4 Volume is tick volume too, <VOL> is real volume (0 for forex)
+    return data[['Open', 'High', 'Low', 'Close', 'Volume']]
+
 def read_csv_cached(file: str) -> pd.DataFrame:
     '''
     Parsing a big CSV is slow (M1 EURUSD ~6s), so a pickled copy is kept next to it (EURUSD1.csv -> EURUSD1.pkl)
@@ -24,7 +38,7 @@ def read_csv_cached(file: str) -> pd.DataFrame:
     cache = os.path.splitext(file)[0] + '.pkl'
     if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(file):
         return pd.read_pickle(cache)
-    data = pd.read_csv(file, index_col=0, parse_dates=True)
+    data = read_csv(file)
     data.to_pickle(cache + '.tmp')
     os.replace(cache + '.tmp', cache) # a half-written cache never gets used if writing is interrupted
     return data
