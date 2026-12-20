@@ -100,14 +100,32 @@ class SimulatorSetup:
     def apply(self, settings):
         self.sim.stop()
         self.ui.update_run_state()
+        self._set_applying(True)
         # queued - frames the sim thread sent before stop and stop's reset frame (old setup) are drawn first
         self.comm.setup_signal.emit(settings)
 
     def setup(self, settings):
         self.settings = settings
-        self._remove_scripts() # before setup draws its frame - their lines can't be drawn on other data
-        if self._setup_simulator(settings):
-            self._add_scripts(settings)
+        try:
+            self._remove_scripts() # before setup draws its frame - their lines can't be drawn on other data
+            if self._setup_simulator(settings):
+                self._add_scripts(settings)
+        finally:
+            self._set_applying(False)
+
+    def _set_applying(self, applying):
+        '''
+        "Applying..." above Apply, run buttons and Apply disabled (greyed out) until setup is done. Setup blocks the event
+        loop: they are painted before it, and clicks made meanwhile are let through before enabling - they do nothing.
+        '''
+        if not applying:
+            QApplication.processEvents()
+        self.sidebar.applying_label.setVisible(applying)
+        for button in (self.sidebar.apply_button, self.ui.playToggleButton, self.ui.stopButton, self.ui.forwardButton,
+                       self.ui.backwardButton):
+            button.setEnabled(not applying)
+        if applying:
+            QApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents)
 
     def _setup_simulator(self, settings):
         sim, data = self.sim, self.sim.data

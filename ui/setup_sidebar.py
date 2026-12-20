@@ -187,6 +187,7 @@ class SetupSidebar(QtWidgets.QWidget):
         font.setPointSizeF(font.pointSizeF() * 1.2)
         self.apply_button.setFont(font)
         self.apply_button.clicked.connect(lambda: self.applied.emit(self.settings()))
+        self.applying_label = QtWidgets.QLabel('Applying...', alignment=Qt.AlignCenter, visible=False) # app.py shows it
         # plain font, below Apply - app.py fills the fields with the settings last applied
         self.reset_button = QtWidgets.QPushButton('Reset', focusPolicy=Qt.NoFocus,
                                                   toolTip='Settings last applied to the simulator')
@@ -208,6 +209,7 @@ class SetupSidebar(QtWidgets.QWidget):
         panel_layout = QtWidgets.QVBoxLayout(self.panel)
         panel_layout.setContentsMargins(0, 0, 0, 0)
         panel_layout.addWidget(scroll)
+        panel_layout.addWidget(self.applying_label)
         panel_layout.addWidget(self.apply_button)
         panel_layout.addWidget(self.reset_button)
         self.panel.hide() # folded by default

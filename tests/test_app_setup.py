@@ -9,7 +9,9 @@ import unittest
 from unittest import mock
 
 import pandas as pd
-from PyQt5.QtCore import Qt, QDateTime
+from PyQt5.QtCore import Qt, QDateTime, QEvent, QPointF
+from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtWidgets import QApplication
 from PyQt5.QtTest import QTest
 
 from tests import helpers as h
@@ -352,6 +354,30 @@ class SimulatorSetupTest(SetupTestCase):
                                 stop_time=datetime.datetime(2019, 1, 5, 15))) # refused - no bars, file was checked
             self.assertFalse(self.sim.is_input_valid)
             self.assertEqual(warning.call_count, 2)
+
+    def test_applying_label_and_disabled_buttons_until_set_up(self):
+        self.build()
+        ui, sidebar = self.ui, self.sidebar
+        buttons = (sidebar.apply_button, ui.playToggleButton, ui.stopButton, ui.forwardButton, ui.backwardButton)
+        seen = []
+        setup_simulator = self.sim.setup_simulator
+
+        def blocking_setup(*args, **kwargs):
+            seen.append((sidebar.applying_label.isVisible(), [b.isEnabled() for b in buttons]))
+            play = ui.playToggleButton # clicked while setup blocks the event loop - delivered after it
+            for event in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+                QApplication.postEvent(play, QMouseEvent(event, QPointF(play.rect().center()), Qt.LeftButton,
+                                                         Qt.LeftButton, Qt.NoModifier))
+            return setup_simulator(*args, **kwargs)
+
+        self.assertFalse(sidebar.applying_label.isVisible())
+        with mock.patch.object(self.sim, 'setup_simulator', side_effect=blocking_setup):
+            self.apply(settings(timeframe=Timeframe.M30))
+        self.assertEqual(seen, [(True, [False] * 5)])
+        self.assertFalse(sidebar.applying_label.isVisible())
+        self.assertEqual([b.isEnabled() for b in buttons], [True] * 5)
+        self.assertFalse(self.sim.running) # click on disabled Play did nothing
+        self.assert_set_up(settings(timeframe=Timeframe.M30))
 
     def test_data_file_limits_from_and_to(self):
         self.build()
