@@ -75,7 +75,7 @@ class AppRealDataTest(h.TestCase):
 
     def test_report_header(self):
         values = report_values(self.ui.report_widget)
-        self.assertEqual(values['Symbol'], 'EURUSD')
+        self.assertEqual(values['Symbol'], 'EURUSD1') # no '_' in EURUSD1.csv - whole name
         self.assertEqual(values['Period'], 'H1 2019.01.03 00:00 - 2019.01.04 23:00 (2019.01.03 - 2019.01.06)')
         self.assertEqual(values['Model'], 'Close prices only')
         self.assertEqual(values['Parameters'], 'param1=default_value1; ')

@@ -118,7 +118,7 @@ class SimulatorSetupTest(SetupTestCase):
     def test_apply_sets_up_simulator_as_sidebar_shows(self):
         self.build(settings(traders=[TRADER]))
         sidebar = self.sidebar
-        other_file = h.flat_hours_csv('2019-01-07 00:00', [1.2 + k * 0.001 for k in range(48)], name='GBPUSD1')
+        other_file = h.flat_hours_csv('2019-01-07 00:00', [1.2 + k * 0.001 for k in range(48)], name='GBPUSD_M1')
         sidebar.data_file_edit.setText(other_file)
         sidebar.start_edit.setDateTime(QDateTime(datetime.datetime(2019, 1, 7, 6)))
         sidebar.stop_edit.setDateTime(QDateTime(datetime.datetime(2019, 1, 8, 2)))
@@ -321,12 +321,37 @@ class SimulatorSetupTest(SetupTestCase):
         path = os.path.join(h.TMP, 'notes.csv')
         with open(path, 'w') as f:
             f.write('just,some\ntext,here\n')
-        printed = self.apply(settings(data_file=path))
+        with mock.patch.object(app.QMessageBox, 'warning') as warning:
+            printed = self.apply(settings(data_file=path))
         self.assertIn('Traceback', printed)
+        (parent, title, text), = [c.args for c in warning.call_args_list]
+        self.assertEqual((parent, title), (self.ui, 'Setup failed'))
+        self.assertEqual(text, 'ValueError: notes.csv is not bars as MT4 or MT5 export them: first column is not date and time')
         self.assertFalse(self.sim.is_input_valid)
         self.assertEqual(dm.data.data_file, h.ramp_csv())
         self.apply(settings())
         self.assert_set_up(settings())
+
+    def test_data_problems_are_shown_once_for_each_file_loaded(self):
+        self.build()
+        # ramp data again, a week without bars before it
+        gapped = h.write_m1_csv(os.path.join(h.TMP, 'GAPPED_M1.csv'),
+                                [(pd.Timestamp('2018-12-24 10:00'), 1.1, 1.1, 1.1, 1.1, 1)] +
+                                [(t, *h.ramp_row(i), 1) for i, t in enumerate(h.ramp_times())])
+        with mock.patch.object(app.QMessageBox, 'warning') as warning:
+            self.apply(settings(data_file=gapped))
+            self.assertTrue(self.sim.is_input_valid)
+            (parent, title, text), = [c.args for c in warning.call_args_list]
+            self.assertEqual((parent, title), (self.ui, 'Data problems'))
+            self.assertEqual(text, 'GAPPED_M1.csv\n\n1 gap(s) in data, 3 or more weekdays without bars:'
+                                   '\n    2018.12.24 10:00 - 2019.01.02 00:00 (8.6 days)')
+            self.apply(settings(data_file=gapped, timeframe=Timeframe.M15)) # same file - no popup
+            self.apply(settings())
+            self.assertEqual(warning.call_count, 1) # ramp has only a weekend
+            self.apply(settings(data_file=gapped, start_time=datetime.datetime(2019, 1, 5, 10),
+                                stop_time=datetime.datetime(2019, 1, 5, 15))) # refused - no bars, file was checked
+            self.assertFalse(self.sim.is_input_valid)
+            self.assertEqual(warning.call_count, 2)
 
     def test_data_file_limits_from_and_to(self):
         self.build()
@@ -370,6 +395,12 @@ class DataTimeRangeTest(h.TestCase):
         self.assertEqual(app.data_time_range(self.write(header + row.format('10:00').strip())), one_row) # no newline at end
         self.assertEqual(app.data_time_range(self.write(header + row.format('10:00') + row.format('10:05') + '\n\n')),
                          (one_row[0], pd.Timestamp('2019-01-02 10:06')))
+
+    def test_mt5_export(self):
+        header = '<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>\r\n'
+        row = '2023.03.02\t{}:00\t1.05819\t1.05819\t1.05805\t1.05810\t41\t0\t0\r\n'
+        self.assertEqual(app.data_time_range(self.write(header + row.format('20:20') + row.format('20:25'))),
+                         (pd.Timestamp('2023-03-02 20:20'), pd.Timestamp('2023-03-02 20:26')))
 
     def test_none_when_not_bars(self):
         for path in (self.write('Date,Open,High,Low,Close,Volume\n'), self.write(''), self.write('just,some\ntext,here\n'),

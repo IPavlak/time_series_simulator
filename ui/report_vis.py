@@ -284,7 +284,7 @@ class ReportWidget(QtWidgets.QTextBrowser):
         idx = self.frame_data.core_data_idx
         traders = list(trader_handler.traders.values())
 
-        symbol = os.path.splitext(os.path.basename(data.data_file))[0].rstrip('0123456789') # MT4 history file: EURUSD60 -> EURUSD
+        symbol = os.path.splitext(os.path.basename(data.data_file))[0].split('_')[0] # MT5 export: EURUSD_M1_202303022020_202612180631.csv -> EURUSD
         tested = f'{data[self.start_idx + 1].Date:{TIME_FORMAT}} - {data[idx].Date:{TIME_FORMAT}} ' if idx > self.start_idx else ''
         period = f'{data.timeframe.name} {tested}({sim.start_time:%Y.%m.%d} - {sim.stop_time:%Y.%m.%d})'
         model = 'Every tick (M1 bars)' if sim.use_ticks else 'Close prices only'

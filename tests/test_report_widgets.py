@@ -74,7 +74,7 @@ _data_file = None
 def data_file():
     global _data_file
     if _data_file is None:
-        _data_file = h.flat_hours_csv('2019-01-03 00:00', CLOSES, name='EURUSD1')
+        _data_file = h.flat_hours_csv('2019-01-03 00:00', CLOSES, name='EURUSD_M1')
     return _data_file
 
 

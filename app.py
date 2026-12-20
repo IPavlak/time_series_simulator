@@ -8,7 +8,7 @@ from datetime import datetime
 import pandas as pd
 
 from PyQt5 import QtCore
-from PyQt5.QtWidgets import QApplication, QDesktopWidget
+from PyQt5.QtWidgets import QApplication, QDesktopWidget, QMessageBox
 
 # App
 from ui.main_win_backend import UI
@@ -63,7 +63,9 @@ def data_time_range(data_file):
             head = f.read(4096).splitlines() # header, first row
             f.seek(max(0, f.seek(0, os.SEEK_END) - 4096))
             last_row = [line for line in f.read().splitlines() if line.strip()][-1]
-        first, last = (pd.Timestamp(row.split(b',')[0].decode()) for row in (head[1], last_row))
+        mt5 = head[0].startswith(b'<DATE>') # tab separated, date and time in two columns - MT4: one, comma separated
+        first, last = (pd.Timestamp(' '.join(row.decode().split('\t')[:2]) if mt5 else row.split(b',')[0].decode())
+                       for row in (head[1], last_row))
     except (OSError, ValueError, IndexError): # missing file or folder, header only, not a date
         return None
     if pd.isna(first) or pd.isna(last):
@@ -110,19 +112,28 @@ class SimulatorSetup:
     def _setup_simulator(self, settings):
         sim, data = self.sim, self.sim.data
         last_data = (data.data_file, data.timeframe)
+        error = None
         try:
             sim.setup_simulator(settings['data_file'], pd.Timestamp(settings['start_time']),
                                 pd.Timestamp(settings['stop_time']), interval=settings['interval'],
                                 start_balance=settings['start_balance'], use_ticks=settings['use_ticks'],
                                 timeframe=settings['timeframe'], spread=settings['spread'],
                                 visualize=settings['visualize'])
-        except Exception: # e.g. data file that isn't M1 bars
+        except Exception as e: # e.g. data file that isn't M1 bars
             traceback.print_exc()
             sim.is_input_valid = False
+            error = e
+        # shown once per file loaded, not again when the same file is applied with other settings
+        problems = data.problems if data.data_file != last_data[0] else []
         # refused (simulator printed why) - maybe after it loaded the new data. Chart and tester tabs still show the last
         # setup's frame, which may be past the end of the new data.
         if not sim.is_input_valid and last_data[0] and (data.data_file, data.timeframe) != last_data:
             data.load_data(*last_data)
+        if error:
+            QMessageBox.warning(self.ui, 'Setup failed', f'{type(error).__name__}: {error}')
+        elif problems:
+            QMessageBox.warning(self.ui, 'Data problems', f'{os.path.basename(settings["data_file"])}\n\n' +
+                                '\n\n'.join(problems))
         return sim.is_input_valid
 
     def _add_scripts(self, settings):

@@ -16,19 +16,55 @@ class Timeframe(Enum):
     W1 = 'W-SUN' # weeks start on Sunday, same as MT4
 
 
+COLUMNS = ['Open', 'High', 'Low', 'Close', 'Volume']
+
+
 def read_csv(file: str) -> pd.DataFrame:
-    ''' Bars indexed by time, columns Open, High, Low, Close, Volume. Reads MT4 and MT5 history exports. '''
+    '''
+    Bars indexed by time, columns Open, High, Low, Close, Volume. Reads MT4 and MT5 history exports.
+    Raises ValueError for a file that isn't bars - before read_csv_cached would cache it.
+    '''
     with open(file) as f:
         mt5 = f.readline().startswith('<DATE>')
-    if not mt5: # MT4: Date,Open,High,Low,Close,Volume
-        return pd.read_csv(file, index_col=0, parse_dates=True)
-    # MT5: <DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL> <VOL> <SPREAD>, tab separated
-    data = pd.read_csv(file, sep='\t')
-    data.index = pd.DatetimeIndex(pd.to_datetime(data['<DATE>'] + ' ' + data['<TIME>'], format='%Y.%m.%d %H:%M:%S'),
-                                  name='Date')
-    data = data.rename(columns={'<OPEN>': 'Open', '<HIGH>': 'High', '<LOW>': 'Low', '<CLOSE>': 'Close',
-                                '<TICKVOL>': 'Volume'}) # MT4 Volume is tick volume too, <VOL> is real volume (0 for forex)
-    return data[['Open', 'High', 'Low', 'Close', 'Volume']]
+    if mt5: # <DATE> <TIME> <OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL> <VOL> <SPREAD>, tab separated
+        data = pd.read_csv(file, sep='\t')
+        data.index = pd.DatetimeIndex(pd.to_datetime(data['<DATE>'] + ' ' + data['<TIME>'], format='%Y.%m.%d %H:%M:%S'),
+                                      name='Date')
+        data = data.rename(columns={'<OPEN>': 'Open', '<HIGH>': 'High', '<LOW>': 'Low', '<CLOSE>': 'Close',
+                                    '<TICKVOL>': 'Volume'}) # MT4 Volume is tick volume too, <VOL> is real volume (0 for forex)
+    else: # MT4: Date,Open,High,Low,Close,Volume
+        data = pd.read_csv(file, index_col=0, parse_dates=True)
+    wrong = [c for c in COLUMNS if c not in data.columns or not pd.api.types.is_numeric_dtype(data[c])]
+    if not isinstance(data.index, pd.DatetimeIndex) or wrong:
+        raise ValueError(f'{os.path.basename(file)} is not bars as MT4 or MT5 export them: ' +
+                         ('first column is not date and time' if not isinstance(data.index, pd.DatetimeIndex) else
+                          'missing or not numbers - ' + ', '.join(wrong)))
+    return data[COLUMNS]
+
+def data_problems(data: pd.DataFrame) -> list:
+    '''
+    What looks wrong in M1 bars as read from file, as text for the user. Only checks that are fast (~35 ms for 25 years
+    of M1 bars) - loading speed comes first. Weekends and holidays aren't gaps: a gap has 3 or more weekdays without bars.
+    '''
+    times = data.index.values
+    if len(times) < 2:
+        return []
+    problems = []
+    steps = np.diff(times)
+    step = steps.min()
+    if step <= np.timedelta64(0):
+        problems.append('Bars are not in time order or some have the same time - bars are found by time, wrong ones will be')
+    elif step != np.timedelta64(1, 'm'):
+        problems.append(f'Bars are at least {pd.Timedelta(step)} apart - not M1 bars, other timeframes are built from M1')
+    gaps = np.flatnonzero(steps > np.timedelta64(3, 'D')) # 3 weekdays missing => longer than 3 days, the rest is fast
+    gaps = gaps[np.busday_count(times[gaps].astype('datetime64[D]') + 1, times[gaps + 1].astype('datetime64[D]')) >= 3]
+    if len(gaps):
+        longest = sorted(gaps[np.argsort(steps[gaps])[::-1][:5]]) # in time order
+        problems.append(f'{len(gaps)} gap(s) in data, 3 or more weekdays without bars' +
+                        (' - longest:' if len(gaps) > len(longest) else ':') +
+                        ''.join(f'\n    {pd.Timestamp(times[i]):%Y.%m.%d %H:%M} - {pd.Timestamp(times[i + 1]):%Y.%m.%d %H:%M}'
+                                f' ({steps[i] / np.timedelta64(1, "D"):.1f} days)' for i in longest))
+    return problems
 
 def read_csv_cached(file: str) -> pd.DataFrame:
     '''
@@ -124,6 +160,7 @@ class DataManager:
         self._arrays = {}       # numpy array of each column, only a root's are used
         self.data_file = ""
         self.timeframe = None
+        self.problems = []      # data_problems of data_file
         self._cache = {}        # column Series, valid while data is self._cache_of
         self._cache_of = None
         self.data = data
@@ -167,11 +204,12 @@ class DataManager:
         ''' file should hold M1 bars, bars of given timeframe are built from them (M1 uses them as they are) '''
         if (self.data_file, self.timeframe) != (file, timeframe):
             data = read_csv_cached(file)
+            problems = data_problems(data) if file != self.data_file else self.problems # other timeframe, same M1 bars
             if timeframe != Timeframe.M1:
                 data = resample(data, timeframe)
             # use plain integer index => in order to remove time gaps and easier plot of indicators
             self.data = data.reset_index(drop=False)
-            self.data_file = file
+            self.data_file, self.problems = file, problems
             self.timeframe = timeframe
 
     def _array(self, column: str) -> np.ndarray:
