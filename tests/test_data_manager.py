@@ -7,7 +7,8 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from data_manager import DataManager, DataView, Candle, Row, Timeframe, read_csv_cached, resample, _as_slice
+from data_manager import (DataManager, DataView, Candle, Row, Timeframe, read_csv_cached, resample, _as_slice,
+                          data_problems)
 from tests import helpers as h
 
 
@@ -37,6 +38,18 @@ class ReadCsvCachedTest(unittest.TestCase):
                 f.write(f'2019.01.02\t00:0{i}:00\t1.10000\t1.20000\t1.00000\t1.15000\t{i}\t0\t7\r\n')
         pd.testing.assert_frame_equal(read_csv_cached(mt5), read_csv_cached(self.csv))
 
+    def test_file_that_is_not_bars_raises_and_is_not_cached(self):
+        path = os.path.join(self.dir, 'notes.csv')
+        for text, message in (('just,some\ntext,here\n', 'first column is not date and time'),
+                              ('Date,Open,High,Low,Close\n2019.01.02 00:00,1,1,1,1\n', 'missing or not numbers - Volume'),
+                              ('Date,Open,High,Low,Close,Volume\n2019.01.02 00:00,1,x,1,1,1\n', 'not numbers - High')):
+            with open(path, 'w') as f:
+                f.write(text)
+            with self.assertRaisesRegex(ValueError, message), warnings.catch_warnings():
+                warnings.simplefilter('ignore') # pandas can't infer date format of text
+                read_csv_cached(path)
+            self.assertFalse(os.path.exists(os.path.join(self.dir, 'notes.pkl')))
+
     def test_creates_pickle_next_to_csv(self):
         read_csv_cached(self.csv)
         self.assertTrue(os.path.exists(self.pkl))
@@ -59,6 +72,55 @@ class ReadCsvCachedTest(unittest.TestCase):
         df = read_csv_cached(self.csv)
         self.assertEqual(len(df), 5)
         self.assertEqual(len(pd.read_pickle(self.pkl)), 5)
+
+
+def bars(times):
+    return pd.DataFrame({'Open': 1.0, 'High': 1.0, 'Low': 1.0, 'Close': 1.0, 'Volume': 1}, index=pd.DatetimeIndex(times))
+
+
+class DataProblemsTest(unittest.TestCase):
+    def test_none_in_m1_bars_with_weekend_and_holiday(self):
+        self.assertEqual(data_problems(read_csv_cached(h.ramp_csv())), []) # Fri 22:00 - Sun 22:00 without bars
+        # Christmas on Thursday, Good Friday + Easter Monday (DAX) - 1 and 2 weekdays without bars
+        for times in (['2025-12-24 21:59', '2025-12-24 22:00', '2025-12-26 00:00'],
+                      ['2025-04-17 21:59', '2025-04-17 22:00', '2025-04-22 08:00']):
+            self.assertEqual(data_problems(bars(pd.to_datetime(times))), [], times)
+        self.assertEqual(data_problems(bars([])), [])
+
+    def test_gaps_with_3_weekdays_without_bars(self):
+        times = pd.to_datetime(['2023-03-06 10:00', '2023-03-06 10:01', '2023-03-09 23:59', # Tue, Wed missing - no
+                                '2023-03-14 00:00', # Fri, Mon missing (+ weekend) - no
+                                '2023-03-20 00:00', # Wed..Fri missing
+                                '2026-12-18 00:05'])
+        problems = data_problems(bars(times))
+        self.assertEqual(problems, ['2 gap(s) in data, 3 or more weekdays without bars:'
+                                    '\n    2023.03.14 00:00 - 2023.03.20 00:00 (6.0 days)'
+                                    '\n    2023.03.20 00:00 - 2026.12.18 00:05 (1369.0 days)'])
+
+    def test_lists_5_longest_gaps_in_time_order(self):
+        times = pd.Timestamp('2020-01-06') + pd.to_timedelta(np.cumsum([0, 7, 7, 14, 21, 28, 35, 42]), unit='D') # Mondays
+        problem, = data_problems(bars(pd.DatetimeIndex(times).insert(1, times[0] + pd.Timedelta(minutes=1))))
+        self.assertTrue(problem.startswith('7 gap(s) in data, 3 or more weekdays without bars - longest:'))
+        self.assertEqual([line.split(' (')[1] for line in problem.splitlines()[1:]],
+                         ['14.0 days)', '21.0 days)', '28.0 days)', '35.0 days)', '42.0 days)'])
+
+    def test_bars_out_of_order_or_same_time(self):
+        for times in (['2023-03-06 10:01', '2023-03-06 10:00'], ['2023-03-06 10:00', '2023-03-06 10:00']):
+            problem, = data_problems(bars(pd.to_datetime(times)))
+            self.assertIn('not in time order or some have the same time', problem)
+
+    def test_bars_that_are_not_m1(self):
+        problem, = data_problems(bars(pd.date_range('2023-03-06', periods=10, freq='1h')))
+        self.assertIn('at least 0 days 01:00:00 apart - not M1 bars', problem)
+
+    def test_load_data_keeps_problems_of_its_file(self):
+        data = DataManager()
+        gapped = h.write_m1_csv(os.path.join(h.TMP, 'GAPPED_M1.csv'), [(t, 1.1, 1.1, 1.1, 1.1, 1) for t in
+                                pd.to_datetime(['2023-03-06 10:00', '2023-03-06 10:01', '2023-03-20 10:00'])])
+        data.load_data(gapped, Timeframe.H1)
+        self.assertEqual(len(data.problems), 1)
+        data.load_data(h.ramp_csv(), Timeframe.H1)
+        self.assertEqual(data.problems, [])
 
 
 class ResampleTest(unittest.TestCase):
