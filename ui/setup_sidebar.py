@@ -191,6 +191,9 @@ class SetupSidebar(QtWidgets.QWidget):
         # plain font, below Apply - app.py fills the fields with the settings last applied
         self.reset_button = QtWidgets.QPushButton('Reset', focusPolicy=Qt.NoFocus,
                                                   toolTip='Settings last applied to the simulator')
+        # app.py saves the settings shown - next time the app starts with them
+        self.save_button = QtWidgets.QPushButton('Save', focusPolicy=Qt.NoFocus,
+                                                 toolTip='Save these settings - the app starts with them next time')
 
         # sections scroll when there are many traders and indicators, Apply stays at the bottom
         content = QtWidgets.QWidget()
@@ -211,7 +214,10 @@ class SetupSidebar(QtWidgets.QWidget):
         panel_layout.addWidget(scroll)
         panel_layout.addWidget(self.applying_label)
         panel_layout.addWidget(self.apply_button)
-        panel_layout.addWidget(self.reset_button)
+        reset_save_layout = QtWidgets.QHBoxLayout()
+        reset_save_layout.addWidget(self.reset_button)
+        reset_save_layout.addWidget(self.save_button)
+        panel_layout.addLayout(reset_save_layout)
         self.panel.hide() # folded by default
 
         toggle_column = QtWidgets.QVBoxLayout()

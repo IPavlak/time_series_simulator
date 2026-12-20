@@ -130,3 +130,6 @@ dmypy.json
 
 # data folder
 data/
+
+# settings saved by the app (setup sidebar Save)
+saved_settings.txt
