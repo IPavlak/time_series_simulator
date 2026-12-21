@@ -160,7 +160,7 @@ class SetupSidebar(QtWidgets.QWidget):
         self.timeframe_combo.setCurrentText(Timeframe.H1.name)
         self.start_balance_spin = QtWidgets.QDoubleSpinBox(decimals=2, maximum=1e9, singleStep=1000.0, value=10000.0)
         self.start_balance_spin.setLocale(QtCore.QLocale.c())
-        # in price units (orders fill at price +/- spread) - 5 decimals, enough for 5 digit FX quotes
+        # in price units (price is Bid, Ask = price + spread: buys open and sells close at Ask, as MT5) - 5 decimals, enough for 5 digit FX quotes
         self.spread_spin = QtWidgets.QDoubleSpinBox(decimals=5, maximum=1e6, singleStep=0.00001, value=0.0)
         self.spread_spin.setLocale(QtCore.QLocale.c()) # decimal point is '.', as prices on chart and in Report - not system's ','
         # seconds between simulation steps, default same as app.py's
