@@ -215,6 +215,18 @@ class SetupSidebarTest(h.TestCase):
         self.click(reset)
         self.assertEqual((clicked, applied), ([True], []))
 
+    def test_save_button_beside_reset(self):
+        self.unfold()
+        reset, save = self.sidebar.reset_button, self.sidebar.save_button
+        self.assertTrue(save.isVisible())
+        self.assertEqual(save.geometry().top(), reset.geometry().top())
+        self.assertGreater(save.geometry().left(), reset.geometry().right())
+        self.assertEqual(save.focusPolicy(), Qt.NoFocus) # Space stays Play
+        applied = []
+        self.sidebar.applied.connect(applied.append)
+        self.click(save)
+        self.assertEqual(applied, [])
+
     def test_set_settings_shows_them(self):
         self.unfold()
         sidebar = self.sidebar

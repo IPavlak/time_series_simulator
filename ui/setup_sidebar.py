@@ -160,7 +160,7 @@ class SetupSidebar(QtWidgets.QWidget):
         self.timeframe_combo.setCurrentText(Timeframe.H1.name)
         self.start_balance_spin = QtWidgets.QDoubleSpinBox(decimals=2, maximum=1e9, singleStep=1000.0, value=10000.0)
         self.start_balance_spin.setLocale(QtCore.QLocale.c())
-        # in price units (orders fill at price +/- spread) - 5 decimals, enough for 5 digit FX quotes
+        # in price units (price is Bid, Ask = price + spread: buys open and sells close at Ask, as MT5) - 5 decimals, enough for 5 digit FX quotes
         self.spread_spin = QtWidgets.QDoubleSpinBox(decimals=5, maximum=1e6, singleStep=0.00001, value=0.0)
         self.spread_spin.setLocale(QtCore.QLocale.c()) # decimal point is '.', as prices on chart and in Report - not system's ','
         # seconds between simulation steps, default same as app.py's
@@ -191,6 +191,9 @@ class SetupSidebar(QtWidgets.QWidget):
         # plain font, below Apply - app.py fills the fields with the settings last applied
         self.reset_button = QtWidgets.QPushButton('Reset', focusPolicy=Qt.NoFocus,
                                                   toolTip='Settings last applied to the simulator')
+        # app.py saves the settings shown - next time the app starts with them
+        self.save_button = QtWidgets.QPushButton('Save', focusPolicy=Qt.NoFocus,
+                                                 toolTip='Save these settings - the app starts with them next time')
 
         # sections scroll when there are many traders and indicators, Apply stays at the bottom
         content = QtWidgets.QWidget()
@@ -211,7 +214,10 @@ class SetupSidebar(QtWidgets.QWidget):
         panel_layout.addWidget(scroll)
         panel_layout.addWidget(self.applying_label)
         panel_layout.addWidget(self.apply_button)
-        panel_layout.addWidget(self.reset_button)
+        reset_save_layout = QtWidgets.QHBoxLayout()
+        reset_save_layout.addWidget(self.reset_button)
+        reset_save_layout.addWidget(self.save_button)
+        panel_layout.addLayout(reset_save_layout)
         self.panel.hide() # folded by default
 
         toggle_column = QtWidgets.QVBoxLayout()

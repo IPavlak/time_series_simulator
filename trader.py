@@ -38,6 +38,8 @@ class OrderType(Enum):
     BUY_STOP = 4
     SELL_STOP = 5
 
+SELL_TYPES = (OrderType.SELL, OrderType.SELL_LIMIT, OrderType.SELL_STOP)
+
 class OrderStatus(Enum):
     UNINITIALIZED = -1
     PENDING = 0
@@ -62,7 +64,7 @@ class Order:
 
     @property
     def profit(self):
-        direction = -1 if self.type in (OrderType.SELL, OrderType.SELL_LIMIT, OrderType.SELL_STOP) else 1
+        direction = -1 if self.type in SELL_TYPES else 1
         return direction * (self.close_price - self.open_price) * self.amount
 
     def __lt__(self, other):
@@ -100,7 +102,7 @@ class TraderOrderDataSourceWrapper(DataSourceInteraface):
                 output[:, orders_num] = order.open_price # flat line at strike price across the visible bars
             else:
 
-                close_price = self.trader.current_price if order.status == OrderStatus.ACTIVE else order.close_price
+                close_price = self.trader._close_price(order) if order.status == OrderStatus.ACTIVE else order.close_price
                 close_time = self.trader.current_time if order.status == OrderStatus.ACTIVE else order.close_time
                 
                 data_idx = self.data.get_idx(time, 'LESS_OR_EQUAL')
@@ -215,10 +217,10 @@ class SystemTrader():
         order.open_time = self.current_time
 
         if order_type == OrderType.BUY:
-            order.open_price = self.current_price + self.spread
+            order.open_price = self.current_price + self.spread # Ask
             order.status = OrderStatus.ACTIVE
         elif order_type == OrderType.SELL:
-            order.open_price = self.current_price - self.spread
+            order.open_price = self.current_price # Bid
             order.status = OrderStatus.ACTIVE
         else:
             order.status = OrderStatus.PENDING
@@ -240,14 +242,22 @@ class SystemTrader():
             order.close_time = self.current_time
             order.status = OrderStatus.DELETED
         else:
-            order.close_price = self.current_price
+            order.close_price = self._close_price(order)
             order.close_time = self.current_time
             order.status = OrderStatus.CLOSED
             self.profit[self.data_idx] =  self.get_profit(self.data_idx) + order.profit
 
+    def _close_price(self, order):
+        '''
+        Price an active order closes at (current price is Bid): buys at Bid, sells at Ask = Bid + spread.
+        Ask is rounded to 10 decimals - Bid + spread has float noise, which would decide exact ties with s/l and t/p.
+        '''
+        return round(self.current_price + self.spread, 10) if order.type in SELL_TYPES else self.current_price
+
     def _update_orders(self):
         for order in self.active_orders:
-            if self._is_stop_loss_reached(self.current_price, order) or self._is_take_profit_reached(self.current_price, order):
+            price = self._close_price(order) # s/l and t/p are checked at the price the order would close at
+            if self._is_stop_loss_reached(price, order) or self._is_take_profit_reached(price, order):
                 self.close_order(order.id)
         
         for order in self.pending_orders:
@@ -291,15 +301,15 @@ class SystemTrader():
             return price <= order.take_profit
 
     def _is_strike_price_reached(self, price, order):
-        # buys fill at price + spread, sells at price - spread (same as market orders)
+        # as MT5: buys fill when Ask (price + spread) reaches strike, sells when Bid (price) does - same as market orders
         if order.type == OrderType.BUY_LIMIT:   # buy cheaper - price falls to strike
             return price <= order.open_price - self.spread
         elif order.type == OrderType.BUY_STOP:  # buy on breakout - price rises to strike
             return price >= order.open_price - self.spread
         elif order.type == OrderType.SELL_LIMIT: # sell higher - price rises to strike
-            return price >= order.open_price + self.spread
+            return price >= order.open_price
         else:                                    # SELL_STOP: sell on breakdown - price falls to strike
-            return price <= order.open_price + self.spread
+            return price <= order.open_price
 
     def get_last_order(self):
         ''' Order opened or closed most recently (active by open time, closed by close time), Order() if there is none '''

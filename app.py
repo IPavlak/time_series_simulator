@@ -1,4 +1,6 @@
+import ast
 import os
+import pprint
 import sys
 import threading
 import traceback
@@ -8,7 +10,7 @@ from datetime import datetime
 import pandas as pd
 
 from PyQt5 import QtCore
-from PyQt5.QtWidgets import QApplication, QDesktopWidget, QMessageBox
+from PyQt5.QtWidgets import QApplication, QDesktopWidget, QMessageBox, QToolTip
 
 # App
 from ui.main_win_backend import UI
@@ -34,7 +36,50 @@ DEFAULT_SETTINGS = {
     'visualize': True, # False: runs as fast as possible, chart and tabs show only where it paused or ended
 }
 
+# Save in the setup sidebar writes its settings here, the app starts with them instead of DEFAULT_SETTINGS
+SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved_settings.txt')
+
 ########################################
+
+
+def save_settings(settings, path):
+    '''
+    As a Python literal - parameters are any literals the properties dialog takes (tuples, dicts with int keys ...),
+    JSON would change them. Times as ISO text, timeframe by name.
+    '''
+    literal = dict(settings, start_time=settings['start_time'].isoformat(), stop_time=settings['stop_time'].isoformat(),
+                   timeframe=settings['timeframe'].name)
+    for key in ('traders', 'indicators'):
+        literal[key] = [(file, {'user': p.user, 'common': p.common}) for file, p in settings[key]]
+    with open(path, 'w') as f:
+        f.write(pprint.pformat(literal, sort_dicts=False) + '\n')
+
+
+def load_settings(path):
+    '''
+    Settings save_settings wrote - ones it didn't (added to the app since) from DEFAULT_SETTINGS. None when there is no
+    file or it can't be read (printed why).
+    '''
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as f:
+            saved = ast.literal_eval(f.read())
+        settings = dict(DEFAULT_SETTINGS)
+        for key, value in saved.items():
+            if key not in settings: # no longer a setting
+                continue
+            if key in ('start_time', 'stop_time'):
+                value = datetime.fromisoformat(value)
+            elif key == 'timeframe':
+                value = Timeframe[value]
+            elif key in ('traders', 'indicators'):
+                value = [(file, Parameters(p['user'], p['common'])) for file, p in value]
+            settings[key] = value
+        return settings
+    except Exception as e: # edited by hand, ...
+        print(f'[App] Cannot load settings from {path} - {type(e).__name__}: {e}')
+        return None
 
 
 # You need to setup a signal slot mechanism, to
@@ -92,6 +137,7 @@ class SimulatorSetup:
         self.sidebar = ui.setup_sidebar
         self.sidebar.applied.connect(self.apply)
         self.sidebar.reset_button.clicked.connect(self.reset)
+        self.sidebar.save_button.clicked.connect(self.save)
         self.sidebar.data_file_edit.textChanged.connect(self.limit_test_period)
         comm.setup_signal.connect(self.setup, QtCore.Qt.QueuedConnection)
         self.setup(settings)
@@ -181,6 +227,16 @@ class SimulatorSetup:
     def reset(self):
         self.sidebar.set_settings(self.settings)
 
+    def save(self):
+        ''' settings the sidebar shows, applied or not - the app starts with them next time '''
+        button = self.sidebar.save_button
+        try:
+            save_settings(self.sidebar.settings(), SETTINGS_FILE)
+        except OSError as e:
+            QMessageBox.warning(self.ui, 'Save failed', f'{type(e).__name__}: {e}')
+            return
+        QToolTip.showText(button.mapToGlobal(button.rect().center()), 'Settings saved', button)
+
     def limit_test_period(self, data_file):
         ''' From and To within the data file's time range, before it is applied '''
         self.sidebar.set_time_range(*(data_time_range(data_file) or (None, None)))
@@ -211,8 +267,8 @@ if __name__ == '__main__':
     comm.run_ended_signal.connect(ui.update_run_state)
     comm.progress_signal.connect(ui.update_progress)
 
-    ### Setup sidebar -> simulator, set up with DEFAULT_SETTINGS
-    setup = SimulatorSetup(sim, vis, ui, comm)
+    ### Setup sidebar -> simulator, set up with settings saved last time - DEFAULT_SETTINGS if none were saved
+    setup = SimulatorSetup(sim, vis, ui, comm, load_settings(SETTINGS_FILE) or DEFAULT_SETTINGS)
 
     ui.show()
 

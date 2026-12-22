@@ -111,7 +111,7 @@ class SetupTest(h.TestCase):
         buy, sell = list(sim.trader_handler.traders.values())[0].orders.values()
         close = dm.data[sim.frame_data.core_data_idx].Close
         self.assertAlmostEqual(buy.open_price, close + 0.0002)
-        self.assertAlmostEqual(sell.open_price, close - 0.0002)
+        self.assertEqual(sell.open_price, close) # sells open at bid, spread is paid when they close at ask
         with h.quiet():
             sim.setup_simulator(h.ramp_csv(), START, STOP, 0, 10000.0, False, Timeframe.H1, spread=0.0001)
         self.assertEqual([t.spread for t in sim.trader_handler.traders.values()], [0.0001, 0.0001])

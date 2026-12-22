@@ -61,7 +61,7 @@ class CreateOrderTest(h.TestCase):
     def test_sell(self):
         o, _ = self.create(SELL, 1000.0, 1.11, 1.09)
         self.assertEqual(o.status, OrderStatus.ACTIVE)
-        self.assertAlmostEqual(o.open_price, 1.0998)
+        self.assertEqual(o.open_price, 1.1000) # bid = price, as MT5 - spread is paid on close
 
     def test_returns_a_copy(self):
         o, _ = self.create(BUY, 1000.0, 1.09, 1.11)
@@ -179,6 +179,35 @@ class OrderLifecycleTest(h.TestCase):
         self.t.close_order(sell.id)
         self.assertAlmostEqual(self.get(buy).profit, -0.2)
         self.assertAlmostEqual(self.get(sell).profit, -0.2)
+        # as MT5: buy opens at ask and closes at bid, sell opens at bid and closes at ask
+        self.assertEqual([(round(o.open_price, 10), o.close_price) for o in (self.get(buy), self.get(sell))],
+                         [(1.1002, 1.10), (1.10, 1.1002)])
+
+    def test_sell_sl_tp_are_checked_at_ask(self):
+        self.t.spread = 0.0002
+        self.at(1, 1.10)
+        tp = self.create(SELL, 1000.0, 1.12, 1.09)
+        sl = self.create(SELL, 1000.0, 1.11, 1.08)
+        self.at(2, 1.0899) # bid is past t/p, ask 1.0901 isn't
+        self.assertEqual(self.get(tp).status, OrderStatus.ACTIVE)
+        self.at(3, 1.0898)
+        self.assertEqual((self.get(tp).status, self.get(tp).close_price), (OrderStatus.CLOSED, 1.09))
+        self.assertAlmostEqual(self.get(tp).profit, 10.0)
+        self.at(4, 1.1097) # ask 1.1099
+        self.assertEqual(self.get(sl).status, OrderStatus.ACTIVE)
+        self.at(5, 1.1098)
+        self.assertEqual((self.get(sl).status, self.get(sl).close_price), (OrderStatus.CLOSED, 1.11))
+        self.assertAlmostEqual(self.get(sl).profit, -10.0)
+
+    def test_sell_sl_at_exactly_ask_closes_despite_float_noise(self):
+        ''' 1.09004 + 0.0002 is 1.0902399999999999 as a float - ask is rounded, so it equals s/l, as in MT5 '''
+        self.t.spread = 0.0002
+        self.at(1, 1.0880)
+        o = self.create(SELL, 1000.0, 1.09024, 1.08)
+        self.at(2, 1.09003)
+        self.assertEqual(self.get(o).status, OrderStatus.ACTIVE)
+        self.at(3, 1.09004)
+        self.assertEqual((self.get(o).status, self.get(o).close_price), (OrderStatus.CLOSED, 1.09024))
 
     def test_order_created_in_frame_is_checked_from_next_frame(self):
         self.at(1, 1.10)
@@ -194,23 +223,27 @@ class OrderLifecycleTest(h.TestCase):
         bs = self.create(OrderType.BUY_STOP, 1000.0, 1.09, 1.13, 1.1050)
         sl = self.create(OrderType.SELL_LIMIT, 1000.0, 1.12, 1.08, 1.1050)
         ss = self.create(OrderType.SELL_STOP, 1000.0, 1.11, 1.07, 1.0950)
-        # buys fill when price + spread reaches strike, sells when price - spread does
-        self.at(2, 1.0950) # sell stop: 1.0950 <= 1.0952; buy limit needs 1.0948
+        # as MT5: buys fill when ask (price + spread) reaches strike, sells when bid (price) does
+        self.at(2, 1.0951) # sell stop needs 1.0950
+        self.assertEqual(self.get(ss).status, OrderStatus.PENDING)
+        self.at(3, 1.0950) # buy limit needs 1.0948
         self.assertEqual(self.get(ss).status, OrderStatus.ACTIVE)
+        self.assertEqual(self.get(ss).open_price, 1.0950) # filled at strike
         self.assertEqual(self.get(bl).status, OrderStatus.PENDING)
-        self.at(3, 1.0948)
+        self.at(4, 1.0948)
         self.assertEqual(self.get(bl).status, OrderStatus.ACTIVE)
-        self.assertEqual((self.get(bl).open_time, self.get(bl).create_time), (T[3], T[1]))
+        self.assertEqual((self.get(bl).open_time, self.get(bl).create_time), (T[4], T[1]))
         self.assertEqual(self.get(bl).open_price, 1.0950) # filled at strike
         self.assertEqual(self.get(bs).status, OrderStatus.PENDING)
         self.assertEqual(self.get(sl).status, OrderStatus.PENDING)
-        self.at(4, 1.1047) # buy stop needs 1.1048
+        self.at(5, 1.1047) # buy stop needs 1.1048
         self.assertEqual(self.get(bs).status, OrderStatus.PENDING)
-        self.at(5, 1.1048)
+        self.at(6, 1.1048)
         self.assertEqual(self.get(bs).status, OrderStatus.ACTIVE)
-        self.assertEqual(self.get(sl).status, OrderStatus.PENDING) # sell limit needs 1.1052
-        self.at(6, 1.1052)
+        self.assertEqual(self.get(sl).status, OrderStatus.PENDING) # sell limit needs 1.1050
+        self.at(7, 1.1050)
         self.assertEqual(self.get(sl).status, OrderStatus.ACTIVE)
+        self.assertEqual(self.get(sl).open_price, 1.1050)
 
     def test_pending_buy_limit_triggers_without_spread(self):
         self.at(1, 1.10)
@@ -366,6 +399,16 @@ class OrderDataSourceTest(h.TestCase):
         self.assertTrue(np.isnan(out[:4, 0]).all())
         self.assertTrue(np.allclose(out[4:, 0], [1.20, 1.21, 1.22, 1.23, 1.24, 1.25]))
         self.assertEqual(self.sells.get_data(self.d[15], 10).shape, (10, 0))
+
+    def test_active_sell_line_ends_at_ask(self):
+        ''' ask - the price it would close at '''
+        self.t.spread = 0.01
+        self.at(10, 1.20)
+        with h.quiet():
+            self.t.create_order(SELL, 1000.0, 1.5, 1.0)
+        self.at(15, 1.24)
+        out = self.sells.get_data(self.d[15], 6) # bars 10..15
+        self.assertTrue(np.allclose(out[:, 0], [1.20, 1.21, 1.22, 1.23, 1.24, 1.25]))
 
     def test_closed_order_line_ends_at_close(self):
         self.at(10, 1.20)

@@ -401,6 +401,49 @@ class SimulatorSetupTest(SetupTestCase):
             self.assertGreater(end.year, 9000)
 
 
+class SaveSettingsTest(SetupTestCase):
+    def setUp(self):
+        super().setUp()
+        self.path = os.path.join(h.TMP, f'saved_settings_{id(self)}.txt')
+        patch = mock.patch.object(app, 'SETTINGS_FILE', self.path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_save_shows_settings_the_app_starts_with(self):
+        ''' what the sidebar shows, not applied - parameters as given, any Python literal '''
+        self.build()
+        applied = simulator_setup(self.sim)
+        shown = settings(traders=[(TRADER_FILE, Parameters({'param1': {1: (0.5, None)}}, {'visualization': [DOTTED_RED]}))],
+                         indicators=[INDICATOR, INDICATOR], start_time=datetime.datetime(2019, 1, 3, 11, 30),
+                         timeframe=Timeframe.M15, spread=0.00012, use_ticks=True, visualize=False)
+        self.sidebar.set_settings(shown)
+        QTest.mouseClick(self.sidebar.save_button, Qt.LeftButton)
+        self.assertEqual(app.load_settings(self.path), shown)
+        self.assertEqual(simulator_setup(self.sim), applied)
+        shown['spread'] = 0.0 # saved again over it
+        self.sidebar.set_settings(shown)
+        QTest.mouseClick(self.sidebar.save_button, Qt.LeftButton)
+        self.assertEqual(app.load_settings(self.path), shown)
+
+    def test_save_failed(self):
+        self.build()
+        app.SETTINGS_FILE = os.path.join(h.TMP, 'no_such_folder', 'saved_settings.txt')
+        with mock.patch.object(app.QMessageBox, 'warning') as warning:
+            QTest.mouseClick(self.sidebar.save_button, Qt.LeftButton)
+        self.assertEqual(warning.call_args.args[1], 'Save failed')
+
+    def test_load_settings(self):
+        self.assertIsNone(app.load_settings(self.path)) # nothing saved yet
+        with open(self.path, 'w') as f:
+            f.write("{'interval': 1.5, 'removed_setting': 1}") # saved before other settings were added
+        self.assertEqual(app.load_settings(self.path), dict(app.DEFAULT_SETTINGS, interval=1.5))
+        with open(self.path, 'w') as f:
+            f.write("{'timeframe': 'H7'}")
+        with h.quiet() as out:
+            self.assertIsNone(app.load_settings(self.path))
+        self.assertIn('Cannot load settings', out.getvalue())
+
+
 class DataTimeRangeTest(h.TestCase):
     def write(self, text):
         path = os.path.join(h.TMP, 'range.csv')
